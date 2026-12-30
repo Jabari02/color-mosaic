@@ -4,11 +4,11 @@
 
 把手机里的一组照片排成一张从冷到暖的渐变拼图。选好照片就能看到效果，横图竖图都保留完整画面。
 
-**在线体验** · GitHub Pages 上线后，在这里添加体验链接。
+**[立即在线体验 → 色序拼图](https://jabari02.github.io/color-mosaic/)** · 无需下载，无需注册。
 
-![色序拼图桌面预览，从冷色到暖色的 71 张合成图排版](docs/preview-desktop.png)
+![色序拼图桌面预览，从冷色到暖色的 71 张合成图排版](https://jabari02.github.io/color-mosaic/preview-desktop.png)
 
-截图使用合成样图。[查看手机预览](docs/preview-mobile.png)
+截图使用合成样图。[查看手机预览](https://jabari02.github.io/color-mosaic/preview-mobile.png)
 
 ## 怎么用
 
@@ -27,4 +27,4 @@
 ## 发布方式
 
 - **GitHub Pages** 提供在线体验。把站点文件和 `.nojekyll` 放在发布分支的根目录，在 **Settings → Pages** 选择 **Deploy from a branch**，指定发布分支和 **/ (root)**，然后将生成的网址填入上方体验入口。
-- **GitHub Release** 提供版本说明和离线 ZIP 下载。上传 `ColorMosaicWeb-v1.0.0.zip` 作为 v1.0.0 的附件。
+- **GitHub Release** 提供版本说明和离线 ZIP 下载。在 [v1.0.0 Release](https://github.com/Jabari02/color-mosaic/releases/tag/v1.0.0) 下载 `ColorMosaicWeb-v1.0.0.zip`。
