@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>色序拼图｜抖音热门风格 · 色彩渐变照片拼图</title>
+<meta name="description" content="把多张照片排成从冷到暖的渐变拼图。保留完整画面，支持高清 JPG 和 PNG，照片在浏览器本地处理。">
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<header><h1>色序拼图</h1><p>抖音热门风格 · 色彩渐变照片拼图</p></header>
+<main>
+<div class="sidebar">
+<div class="upload" aria-label="照片导入">
+  <label id="drop" for="files"><strong>选择照片</strong><span>也可以把多张照片拖到这里</span></label>
+  <input id="files" type="file" accept="image/*" multiple aria-label="选择照片">
+  <p class="hint">照片只在当前浏览器处理。</p>
+  <p id="status" role="status" aria-live="polite"></p>
+</div>
+<aside aria-label="拼图设置">
+  <section>
+    <h2>版面</h2>
+    <label class="slider">间距 <output id="gap-value">3</output><input id="gap" type="range" min="0" max="18" value="3"></label>
+    <label class="slider">柔边 <output id="edge-value">2</output><input id="edge" type="range" min="0" max="10" value="2"></label>
+    <button id="auto" disabled>重新按颜色排列</button>
+  </section>
+  <section>
+    <h2>导出</h2>
+    <div class="settings">
+      <label>长边<select id="size"><option value="2000">2,000 px</option><option value="4096" selected>4,096 px</option><option value="6144">6,144 px</option><option value="8192">8,192 px（高画质）</option></select></label>
+      <label>格式<select id="format"><option>JPG</option><option>PNG</option></select></label>
+    </div>
+    <button id="save" class="primary" disabled>下载拼图</button>
+  </section>
+</aside>
+</div>
+<div class="work">
+  <div class="work-head"><h2>拼图预览</h2><span id="count">0 张</span></div>
+  <div class="stage">
+    <div id="empty"><div class="frames" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><p>添加照片后查看拼图</p></div>
+    <canvas id="preview" hidden aria-label="拼图预览"></canvas>
+  </div>
+  <section id="edit" hidden>
+    <div class="work-head"><h2>照片顺序</h2><span>按版面从左到右、从上到下</span></div>
+    <div class="edit-actions">
+      <button id="prev">左移</button><button id="next">右移</button><button id="hero">设为主图</button><button id="swap">互换位置</button><button id="remove">移除</button>
+    </div>
+    <div id="strip" aria-label="照片列表"></div>
+  </section>
+</div>
+</main>
+</body>
+</html>
