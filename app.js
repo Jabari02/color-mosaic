@@ -13,12 +13,18 @@ let featured = null;
 let swapSource = null;
 let busy = false;
 let nextId = 1;
+let previewLayout = null;
+let drag = null;
+const sourceOutline = byId("drag-source");
+const targetOutline = byId("drag-target");
+const ghost = byId("drag-ghost");
 
 function status(message) {
   byId("status").textContent = message;
 }
 
 function setBusy(value) {
+  if (value) cancelDrag();
   busy = value;
   input.disabled = value;
   for (const id of ["gap", "edge", "size", "format"]) byId(id).disabled = value;
@@ -175,6 +181,10 @@ function currentLayout() {
 }
 
 function drawPreview() {
+  cancelDrag();
+  previewLayout = null;
+  preview.classList.toggle("can-drag", photos.length > 1);
+  byId("drag-hint").hidden = photos.length < 2;
   byId("count").textContent = photos.length + " 张";
   byId("empty").hidden = photos.length > 0;
   preview.hidden = !photos.length;
@@ -185,6 +195,7 @@ function drawPreview() {
     return;
   }
   const layout = currentLayout();
+  previewLayout = layout;
   const ctx = prepare(preview, layout, 1600);
   for (const tile of layout.tiles) paint(ctx, tile, tile.photo.thumbnail, Number(byId("edge").value));
 }
@@ -239,6 +250,117 @@ function refresh(focusPhoto = false) {
 function interchange(a, b) {
   [photos[a], photos[b]] = [photos[b], photos[a]];
 }
+
+function tileAt(clientX, clientY) {
+  if (!previewLayout) return null;
+  const rect = preview.getBoundingClientRect();
+  const x = (clientX - rect.left) / rect.width * referenceWidth;
+  const y = (clientY - rect.top) / rect.height * previewLayout.height;
+  return previewLayout.tiles.find(tile =>
+    x >= tile.left && x < tile.left + tile.width &&
+    y >= tile.top && y < tile.top + tile.height
+  ) || null;
+}
+
+function outlineTile(element, tile) {
+  element.hidden = !tile;
+  if (!tile) return;
+  element.style.left = tile.left / referenceWidth * 100 + "%";
+  element.style.top = tile.top / previewLayout.height * 100 + "%";
+  element.style.width = tile.width / referenceWidth * 100 + "%";
+  element.style.height = tile.height / previewLayout.height * 100 + "%";
+}
+
+function moveGhost(x, y) {
+  const offset = 14;
+  const left = Math.max(0, Math.min(x + offset, window.innerWidth - ghost.width));
+  const top = Math.max(0, Math.min(y - ghost.height - offset, window.innerHeight - ghost.height));
+  ghost.style.transform = "translate(" + left + "px," + top + "px)";
+}
+
+function beginDrag() {
+  drag.active = true;
+  preview.setPointerCapture(drag.id);
+  preview.classList.add("dragging");
+  outlineTile(sourceOutline, drag.source);
+  const image = drag.source.photo.thumbnail;
+  const scale = Math.min(110 / image.width, 110 / image.height);
+  ghost.width = Math.max(1, Math.round(image.width * scale));
+  ghost.height = Math.max(1, Math.round(image.height * scale));
+  ghost.getContext("2d").drawImage(image, 0, 0, ghost.width, ghost.height);
+  ghost.hidden = false;
+  moveGhost(drag.x, drag.y);
+}
+
+function cancelDrag() {
+  if (!drag) return;
+  const {id, timer} = drag;
+  drag = null;
+  clearTimeout(timer);
+  if (preview.hasPointerCapture(id)) preview.releasePointerCapture(id);
+  preview.classList.remove("dragging");
+  sourceOutline.hidden = targetOutline.hidden = ghost.hidden = true;
+}
+
+preview.addEventListener("pointerdown", event => {
+  if (!event.isPrimary) {
+    cancelDrag();
+    return;
+  }
+  if (busy || drag || event.button !== 0 || photos.length < 2) return;
+  const source = tileAt(event.clientX, event.clientY);
+  if (!source) return;
+  const touch = event.pointerType === "touch";
+  drag = {id: event.pointerId, source, x: event.clientX, y: event.clientY, touch, active: false};
+  if (touch) drag.timer = setTimeout(beginDrag, 300);
+  else {
+    event.preventDefault();
+    beginDrag();
+  }
+});
+
+preview.addEventListener("pointermove", event => {
+  if (event.pointerId !== drag?.id) return;
+  if (!drag.active) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 8) cancelDrag();
+    return;
+  }
+  const tile = tileAt(event.clientX, event.clientY);
+  outlineTile(targetOutline, tile !== drag.source ? tile : null);
+  moveGhost(event.clientX, event.clientY);
+});
+
+preview.addEventListener("pointerup", event => {
+  if (event.pointerId !== drag?.id) return;
+  const source = drag.source.photo;
+  const destination = drag.active && tileAt(event.clientX, event.clientY)?.photo;
+  cancelDrag();
+  if (!destination || source === destination) return;
+  interchange(photos.indexOf(source), photos.indexOf(destination));
+  selected = source;
+  swapSource = null;
+  status("已互换位置");
+  refresh();
+});
+
+for (const type of ["pointercancel", "lostpointercapture"]) {
+  preview.addEventListener(type, event => {
+    if (event.pointerId === drag?.id) cancelDrag();
+  });
+}
+preview.addEventListener("touchmove", event => {
+  // Let the browser scroll until a stationary press has started a drag.
+  if (drag?.touch && drag.active && event.cancelable) event.preventDefault();
+}, {passive: false});
+preview.addEventListener("contextmenu", event => {
+  if (photos.length > 1) event.preventDefault();
+});
+window.addEventListener("blur", cancelDrag);
+window.addEventListener("resize", cancelDrag);
+window.addEventListener("scroll", cancelDrag, {passive: true});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") cancelDrag();
+});
 
 async function addFiles(files) {
   if (busy || !files.length) return;

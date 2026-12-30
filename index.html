@@ -40,8 +40,11 @@
   <div class="work-head"><h2>拼图预览</h2><span id="count">0 张</span></div>
   <div class="stage">
     <div id="empty"><div class="frames" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><p>添加照片后查看拼图</p></div>
-    <canvas id="preview" hidden aria-label="拼图预览"></canvas>
+    <canvas id="preview" hidden aria-label="拼图预览" aria-describedby="drag-hint"></canvas>
+    <div id="drag-source" class="drag-outline" hidden aria-hidden="true"></div>
+    <div id="drag-target" class="drag-outline" hidden aria-hidden="true"></div>
   </div>
+  <p id="drag-hint" class="hint" hidden>拖动预览中的照片交换位置。触屏长按后拖动，也可用下方按钮调整。</p>
   <section id="edit" hidden>
     <div class="work-head"><h2>照片顺序</h2><span>按版面从左到右、从上到下</span></div>
     <div class="edit-actions">
@@ -51,5 +54,6 @@
   </section>
 </div>
 </main>
+<canvas id="drag-ghost" hidden aria-hidden="true"></canvas>
 </body>
 </html>

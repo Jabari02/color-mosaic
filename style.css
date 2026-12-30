@@ -22,8 +22,14 @@ button{cursor:pointer}button:hover:not(:disabled){border-color:var(--accent)}but
 .primary{background:var(--accent);border-color:var(--accent);color:#211713;font-weight:700;width:100%;margin-top:12px}
 .settings{display:flex;gap:8px}.settings label{display:grid;gap:4px;flex:1;font-size:13px}.settings select{width:100%}
 .work-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
-.stage{background:#151210;border:1px solid #382e28;border-radius:8px;overflow:hidden}
-#preview{width:100%;height:auto;display:block}
+.stage{position:relative;background:#151210;border:1px solid #382e28;border-radius:8px;overflow:hidden}
+#preview{width:100%;height:auto;display:block;touch-action:pan-y pinch-zoom;user-select:none;-webkit-touch-callout:none}
+#preview.can-drag{cursor:grab}
+#preview.dragging{cursor:grabbing}
+.drag-outline{position:absolute;box-shadow:inset 0 0 0 2px #edb183;pointer-events:none}
+#drag-source{background:#19141148}
+#drag-target{box-shadow:inset 0 0 0 3px #fff1d5}
+#drag-ghost{position:fixed;top:0;left:0;z-index:2;max-width:110px;max-height:110px;opacity:.78;pointer-events:none;outline:2px solid var(--accent);border-radius:4px;box-shadow:0 5px 18px #0009}
 [hidden],#empty[hidden],#preview[hidden]{display:none}
 #empty{min-height:300px;display:grid;place-content:center;justify-items:center;gap:18px;color:var(--quiet);text-align:center}
 .frames{display:grid;width:136px;height:85px;grid-template-columns:1fr 1.4fr 1fr;gap:3px;transform:rotate(-7deg)}
