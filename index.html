@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>色序拼图｜抖音热门风格 · 色彩渐变照片拼图</title>
 <meta name="description" content="把多张照片排成从冷到暖的渐变拼图。保留完整画面，支持高清 JPG 和 PNG，照片在浏览器本地处理。">
-<link rel="stylesheet" href="./style.css?v=1.3.1">
-<script src="./app.js?v=1.3.1" defer></script>
+<link rel="stylesheet" href="./style.css?v=1.4.0">
+<script src="./app.js?v=1.4.0" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -59,6 +59,10 @@
       <p id="ratio-range" class="hint">宽和高须为正数，各不超过 10,000。比例范围为 1:8 至 8:1。</p>
       <p id="ratio-error" class="hint" role="status" hidden>比例无效，请检查宽和高。</p>
     </div>
+    <div id="trim-controls" hidden>
+      <label class="trim-choice"><input id="trim" type="checkbox" aria-describedby="trim-note"> 去除多余黑边</label>
+      <p id="trim-note" class="hint">保留原有间距，成图比例可能变化。</p>
+    </div>
     <label class="slider">间距 <output id="gap-value">3</output><input id="gap" type="range" min="0" max="54" value="3"></label>
     <label class="slider">柔边 <output id="edge-value">2</output><input id="edge" type="range" min="0" max="24" value="2"></label>
     <label class="slider">圆角 <output id="radius-value">0</output><input id="radius" type="range" min="0" max="54" value="0"></label>
@@ -70,6 +74,7 @@
       <label>长边<span class="select-shell"><select id="size"><option value="2000">2,000 px</option><option value="4096" selected>4,096 px</option><option value="6144">6,144 px</option><option value="8192">8,192 px · 高清</option></select></span></label>
       <label>格式<span class="select-shell"><select id="format"><option>JPG</option><option>PNG</option></select></span></label>
     </div>
+    <p id="output-size" class="hint" hidden></p>
     <button id="save" class="primary" disabled>下载拼图</button>
     <div id="export-state" hidden>
       <progress id="export-progress" aria-label="导出进度"></progress>
@@ -79,7 +84,7 @@
 </aside>
 </div>
 <div class="work">
-  <div class="work-head"><h2>拼图预览</h2><div class="work-meta"><a class="mobile-controls" href="#controls">调整与下载</a><span id="count">0 张</span></div></div>
+  <div class="work-head"><h2>拼图预览</h2><div class="work-meta"><a class="mobile-controls" href="#controls">调整与下载</a><span id="count">0 张</span><button id="open-mosaic" type="button" hidden>大屏预览</button></div></div>
   <div class="stage">
     <div id="empty"><div class="frames" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><p>添加照片后查看拼图</p></div>
     <canvas id="preview" hidden aria-label="拼图预览" aria-describedby="drag-hint"></canvas>
@@ -98,6 +103,23 @@
 </div>
 </main>
 <canvas id="drag-ghost" hidden aria-hidden="true"></canvas>
+<dialog id="mosaic-viewer" aria-labelledby="mosaic-title">
+  <div class="mosaic-toolbar">
+    <div class="mosaic-title">
+      <h2 id="mosaic-title">整张拼图</h2>
+      <p id="mosaic-size"></p>
+    </div>
+    <div class="mosaic-actions">
+      <button id="zoom-out" type="button" aria-label="缩小">−</button>
+      <button id="zoom-fit" type="button">适应窗口</button>
+      <button id="zoom-in" type="button" aria-label="放大">+</button>
+      <button id="mosaic-close" type="button" autofocus>关闭</button>
+    </div>
+  </div>
+  <div id="mosaic-viewport" tabindex="0" aria-label="拼图查看区，可滚动或拖动">
+    <div id="mosaic-scene"><canvas id="mosaic-canvas" aria-label="整张拼图大屏预览"></canvas></div>
+  </div>
+</dialog>
 <dialog id="photo-viewer" aria-labelledby="viewer-title">
   <div class="viewer-head">
     <div class="viewer-title">

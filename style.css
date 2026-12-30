@@ -287,3 +287,45 @@ button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default
   .viewer-head, .viewer-toolbar, .viewer-confirm { padding-inline: 9px; }
   .viewer-toolbar button { padding-inline: 6px; font-size: 12px; }
 }
+
+#trim-controls { margin: 0 0 9px; }
+.trim-choice { display: flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; font-size: 13px; }
+.trim-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#trim-note { margin-top: 0; }
+#output-size { color: var(--ink); font-variant-numeric: tabular-nums; }
+#open-mosaic { min-height: 34px; padding: 5px 9px; font-size: 12px; white-space: nowrap; color: var(--accent); -webkit-tap-highlight-color: transparent; }
+#mosaic-viewer {
+  width: min(1500px, calc(100% - 24px));
+  height: calc(100dvh - 24px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--work);
+  color: var(--ink);
+  overflow: hidden;
+}
+#mosaic-viewer[open] { display: flex; flex-direction: column; }
+#mosaic-viewer::backdrop { background: var(--backdrop); }
+.mosaic-toolbar, .mosaic-actions { display: flex; align-items: center; gap: 7px; }
+.mosaic-toolbar { justify-content: space-between; padding: 8px 12px; flex-wrap: wrap; }
+.mosaic-title { display: grid; gap: 2px; }
+#mosaic-size { font-size: 12px; color: var(--muted); }
+.mosaic-actions button { min-height: 44px; min-width: 42px; white-space: nowrap; }
+#zoom-out, #zoom-in { font-size: 18px; line-height: 1; }
+#mosaic-viewport { flex: 1; min-height: 0; overflow: auto; background: #141310; overscroll-behavior: contain; }
+#mosaic-viewport:focus-visible { outline-offset: -3px; }
+#mosaic-viewport.can-pan { cursor: grab; }
+#mosaic-viewport.panning { cursor: grabbing; }
+#mosaic-scene { display: grid; place-items: center; width: max-content; height: max-content; min-width: 100%; min-height: 100%; padding: 8px; }
+#mosaic-canvas { display: block; user-select: none; }
+@media (max-width: 760px) {
+  .trim-choice { min-height: 44px; }
+  #open-mosaic { min-height: 44px; }
+  .work-meta { gap: 7px; }
+  .mosaic-toolbar { padding: 7px 10px; }
+}
+@media (max-width: 760px) {
+  .stage:has(#preview:not([hidden])) { max-width: var(--preview-screen-width, 100%); }
+}

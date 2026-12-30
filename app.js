@@ -18,6 +18,7 @@ let nextId = 1;
 let outputRatio = null;
 let validRatio = true;
 let previewLayout = null;
+let previewRaster;
 let drag = null;
 const sourceOutline = byId("drag-source");
 const targetOutline = byId("drag-target");
@@ -63,7 +64,7 @@ function setBusy(value) {
   if (value) cancelDrag();
   busy = value;
   input.disabled = value;
-  for (const id of ["gap", "edge", "radius", "size", "format", "ratio", "ratio-width", "ratio-height"]) byId(id).disabled = value;
+  for (const id of ["gap", "edge", "radius", "trim", "size", "format", "ratio", "ratio-width", "ratio-height"]) byId(id).disabled = value;
   updateButtons();
 }
 
@@ -171,7 +172,7 @@ function measure(rows, gap, innerWidth = referenceWidth - 2 * gap, frameHeight =
   const height = frameHeight ?? top;
   const offset = Math.max(0, (height - top) / 2);
   if (offset) for (const tile of tiles) tile.top += offset;
-  return {tiles, height, gap, spare: Math.max(leftMargin - gap, offset)};
+  return {tiles, width: referenceWidth, height, gap, spare: Math.max(leftMargin - gap, offset)};
 }
 
 function fitFrame(items, gap, frameHeight) {
@@ -238,26 +239,35 @@ function autoOrder() {
   indices.forEach((slot, rank) => { photos[slot] = sorted[rank]; });
 }
 
-function prepare(canvas, layout, longEdge, maxPixels = standardMaxPixels) {
-  const longest = Math.max(referenceWidth, layout.height);
-  const scale = Math.min(longEdge / longest, Math.sqrt(maxPixels / (referenceWidth * layout.height)));
-  const landscape = referenceWidth >= layout.height;
-  const shortRatio = Math.min(referenceWidth, layout.height) / longest;
+function outputDimensions(layout, longEdge) {
+  const maxPixels = longEdge === 8192 ? highQualityMaxPixels : standardMaxPixels;
+  const longest = Math.max(layout.width, layout.height);
+  const scale = Math.min(longEdge / longest, Math.sqrt(maxPixels / (layout.width * layout.height)));
+  const landscape = layout.width >= layout.height;
+  const shortRatio = Math.min(layout.width, layout.height) / longest;
   let longSide = Math.max(1, Math.floor(longest * scale));
   let shortSide = Math.max(1, Math.round(longSide * shortRatio));
   while (longSide * shortSide > maxPixels) {
     longSide--;
     shortSide = Math.max(1, Math.round(longSide * shortRatio));
   }
-  canvas.width = landscape ? longSide : shortSide;
-  canvas.height = landscape ? shortSide : longSide;
+  return {
+    width: landscape ? longSide : shortSide,
+    height: landscape ? shortSide : longSide
+  };
+}
+
+function prepare(canvas, layout, longEdge) {
+  const {width, height} = outputDimensions(layout, longEdge);
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d", {alpha: false});
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingQuality = "high";
-  const rasterScale = longSide / longest;
+  const rasterScale = Math.max(width, height) / Math.max(layout.width, layout.height);
   ctx.setTransform(rasterScale, 0, 0, rasterScale,
-    (canvas.width - referenceWidth * rasterScale) / 2,
+    (canvas.width - layout.width * rasterScale) / 2,
     (canvas.height - layout.height * rasterScale) / 2);
   return ctx;
 }
@@ -343,9 +353,59 @@ function paint(ctx, tile, image, edge, radius) {
   if (fade) paintFeather(ctx, tile, corner, fade);
 }
 
+function trimLayout(layout) {
+  const {tiles, gap} = layout;
+  let left = layout.width;
+  let top = layout.height;
+  let right = 0;
+  let bottom = 0;
+  for (const tile of tiles) {
+    left = Math.min(left, tile.left);
+    top = Math.min(top, tile.top);
+    right = Math.max(right, tile.left + tile.width);
+    bottom = Math.max(bottom, tile.top + tile.height);
+  }
+  // Keep exactly the same outer spacing as the internal gaps.
+  const x = Math.max(0, left - gap);
+  const y = Math.max(0, top - gap);
+  const width = Math.min(layout.width, right + gap) - x;
+  const height = Math.min(layout.height, bottom + gap) - y;
+  if (layout.width - width < 1e-6 && layout.height - height < 1e-6) return layout;
+  return {
+    ...layout, width, height, trimmed: true,
+    tiles: tiles.map(tile => ({...tile, left: tile.left - x, top: tile.top - y}))
+  };
+}
+
 function currentLayout() {
   const gap = Number(byId("gap").value);
-  return layoutFor(photos, gap);
+  const layout = layoutFor(photos, gap);
+  return outputRatio && byId("trim").checked ? trimLayout(layout) : layout;
+}
+
+function describeOutput(layout) {
+  const {width, height} = outputDimensions(layout, Number(byId("size").value));
+  let divisor = width;
+  let remainder = height;
+  while (remainder) [divisor, remainder] = [remainder, divisor % remainder];
+  const ratio = Math.max(width, height) / divisor <= 32
+    ? width / divisor + ":" + height / divisor
+    : "约 " + (width / height).toFixed(2) + ":1";
+  return width + " × " + height + " px · " + ratio;
+}
+
+function updateOutputInfo() {
+  const info = byId("output-size");
+  info.hidden = !previewLayout || !validRatio;
+  if (!info.hidden) info.textContent = "实际输出 " + describeOutput(previewLayout);
+}
+
+function renderLayout(canvas, layout, longEdge) {
+  const ctx = prepare(canvas, layout, longEdge);
+  const edge = Number(byId("edge").value);
+  const radius = Number(byId("radius").value);
+  for (const tile of layout.tiles) paint(ctx, tile, tile.photo.thumbnail, edge, radius);
+  return ctx;
 }
 
 function drawPreview() {
@@ -360,30 +420,33 @@ function drawPreview() {
   byId("empty").hidden = photos.length > 0;
   preview.hidden = !photos.length;
   byId("edit").hidden = !photos.length;
+  byId("open-mosaic").hidden = !photos.length;
   for (const id of ["gap", "edge", "radius"]) byId(id + "-value").value = byId(id).value;
   if (!photos.length) {
     preview.width = preview.height = 1;
+    updateOutputInfo();
     return;
   }
   const layout = currentLayout();
   previewLayout = layout;
-  preview.parentElement.style.setProperty("--preview-screen-width", (74 * referenceWidth / layout.height) + "vh");
-  if (layout.gap < Number(byId("gap").value) || layout.spare >= 24) {
+  preview.parentElement.style.setProperty("--preview-screen-width", (74 * layout.width / layout.height) + "vh");
+  if (layout.trimmed || layout.gap < Number(byId("gap").value) || layout.spare >= 24) {
     fitHint.hidden = false;
     fitHint.textContent = layout.gap < Number(byId("gap").value)
       ? "为容纳当前照片，间距已缩小至 " + layout.gap + "。"
-      : "为保留完整画面，剩余空间以暖黑底居中留边。";
+      : layout.trimmed ? "已去除多余黑边，保留照片之间的间距。"
+        : "为保留完整画面，剩余空间以暖黑底居中留边。";
   }
-  const ctx = prepare(preview, layout, 1600);
-  const edge = Number(byId("edge").value);
-  const radius = Number(byId("radius").value);
-  for (const tile of layout.tiles) paint(ctx, tile, tile.photo.thumbnail, edge, radius);
+  const ctx = renderLayout(preview, layout, 1600);
+  previewRaster = ctx.getTransform();
+  updateOutputInfo();
 }
 
 function updateButtons() {
   const index = photos.indexOf(selected);
   const disabled = busy || index < 0;
   byId("inspect").disabled = disabled;
+  byId("open-mosaic").disabled = busy || !photos.length;
   byId("prev").disabled = disabled || index === 0;
   byId("next").disabled = disabled || index === photos.length - 1;
   byId("hero").disabled = disabled;
@@ -544,6 +607,93 @@ viewerImage.addEventListener("error", () => {
   byId("viewer-error").hidden = false;
 });
 
+const mosaicDialog = byId("mosaic-viewer");
+const mosaicCanvas = byId("mosaic-canvas");
+const mosaicViewport = byId("mosaic-viewport");
+const mosaicScene = byId("mosaic-scene");
+const zoomLevels = [1, 1.5, 2, 3, 4];
+let zoomStep = 0;
+let pan = null;
+
+function resizeMosaic(keepCenter = false) {
+  if (!mosaicDialog.open) return;
+  const viewportWidth = mosaicViewport.clientWidth;
+  const viewportHeight = mosaicViewport.clientHeight;
+  const centerX = (mosaicViewport.scrollLeft + viewportWidth / 2) / mosaicScene.offsetWidth;
+  const centerY = (mosaicViewport.scrollTop + viewportHeight / 2) / mosaicScene.offsetHeight;
+  const fit = Math.min((viewportWidth - 16) / mosaicCanvas.width, (viewportHeight - 16) / mosaicCanvas.height);
+  const scale = Math.max(0.01, fit) * zoomLevels[zoomStep];
+  mosaicCanvas.style.width = mosaicCanvas.width * scale + "px";
+  mosaicCanvas.style.height = mosaicCanvas.height * scale + "px";
+  if (keepCenter) {
+    mosaicViewport.scrollLeft = mosaicScene.offsetWidth * centerX - mosaicViewport.clientWidth / 2;
+    mosaicViewport.scrollTop = mosaicScene.offsetHeight * centerY - mosaicViewport.clientHeight / 2;
+  } else {
+    mosaicViewport.scrollTo(0, 0);
+  }
+  mosaicViewport.classList.toggle("can-pan", zoomStep > 0);
+  byId("zoom-out").disabled = zoomStep === 0;
+  byId("zoom-in").disabled = zoomStep === zoomLevels.length - 1;
+}
+
+function changeZoom(step) {
+  const next = Math.max(0, Math.min(zoomLevels.length - 1, step));
+  if (next === zoomStep) return;
+  zoomStep = next;
+  resizeMosaic(zoomStep !== 0);
+}
+
+byId("open-mosaic").onclick = () => {
+  if (!previewLayout || busy) return;
+  cancelDrag();
+  try {
+    renderLayout(mosaicCanvas, previewLayout, 3200);
+  } catch {
+    mosaicCanvas.width = preview.width;
+    mosaicCanvas.height = preview.height;
+    mosaicCanvas.getContext("2d").drawImage(preview, 0, 0);
+  }
+  zoomStep = 0;
+  byId("mosaic-size").textContent = describeOutput(previewLayout);
+  mosaicDialog.showModal();
+  resizeMosaic();
+};
+byId("mosaic-close").onclick = () => mosaicDialog.close();
+byId("zoom-out").onclick = () => changeZoom(zoomStep - 1);
+byId("zoom-in").onclick = () => changeZoom(zoomStep + 1);
+byId("zoom-fit").onclick = () => changeZoom(0);
+mosaicDialog.addEventListener("keydown", event => {
+  if (!["+", "=", "-", "0"].includes(event.key)) return;
+  event.preventDefault();
+  changeZoom(event.key === "0" ? 0 : zoomStep + (event.key === "-" ? -1 : 1));
+});
+mosaicDialog.addEventListener("close", () => {
+  mosaicCanvas.width = mosaicCanvas.height = 1;
+  pan = null;
+  mosaicViewport.classList.remove("panning");
+});
+new ResizeObserver(() => resizeMosaic(zoomStep !== 0)).observe(mosaicViewport);
+
+mosaicViewport.addEventListener("pointerdown", event => {
+  if (event.pointerType !== "mouse" || event.button !== 0 || zoomStep === 0) return;
+  pan = {id: event.pointerId, x: event.clientX, y: event.clientY,
+    left: mosaicViewport.scrollLeft, top: mosaicViewport.scrollTop};
+  mosaicViewport.setPointerCapture(event.pointerId);
+  mosaicViewport.classList.add("panning");
+});
+mosaicViewport.addEventListener("pointermove", event => {
+  if (event.pointerId !== pan?.id) return;
+  mosaicViewport.scrollLeft = pan.left + pan.x - event.clientX;
+  mosaicViewport.scrollTop = pan.top + pan.y - event.clientY;
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  mosaicViewport.addEventListener(type, event => {
+    if (event.pointerId !== pan?.id) return;
+    pan = null;
+    mosaicViewport.classList.remove("panning");
+  });
+}
+
 function interchange(a, b) {
   [photos[a], photos[b]] = [photos[b], photos[a]];
 }
@@ -551,8 +701,9 @@ function interchange(a, b) {
 function tileAt(clientX, clientY) {
   if (!previewLayout) return null;
   const rect = preview.getBoundingClientRect();
-  const x = (clientX - rect.left) / rect.width * referenceWidth;
-  const y = (clientY - rect.top) / rect.height * previewLayout.height;
+  if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) return null;
+  const x = ((clientX - rect.left) / rect.width * preview.width - previewRaster.e) / previewRaster.a;
+  const y = ((clientY - rect.top) / rect.height * preview.height - previewRaster.f) / previewRaster.d;
   return previewLayout.tiles.find(tile =>
     x >= tile.left && x < tile.left + tile.width &&
     y >= tile.top && y < tile.top + tile.height
@@ -562,10 +713,10 @@ function tileAt(clientX, clientY) {
 function outlineTile(element, tile) {
   element.hidden = !tile;
   if (!tile) return;
-  element.style.left = tile.left / referenceWidth * 100 + "%";
-  element.style.top = tile.top / previewLayout.height * 100 + "%";
-  element.style.width = tile.width / referenceWidth * 100 + "%";
-  element.style.height = tile.height / previewLayout.height * 100 + "%";
+  element.style.left = (tile.left * previewRaster.a + previewRaster.e) / preview.width * 100 + "%";
+  element.style.top = (tile.top * previewRaster.d + previewRaster.f) / preview.height * 100 + "%";
+  element.style.width = tile.width * previewRaster.a / preview.width * 100 + "%";
+  element.style.height = tile.height * previewRaster.d / preview.height * 100 + "%";
 }
 
 function moveGhost(x, y) {
@@ -703,6 +854,7 @@ function updateRatio() {
   const preset = byId("ratio").value;
   const custom = preset === "custom";
   byId("custom-ratio").hidden = !custom;
+  byId("trim-controls").hidden = preset === "auto";
   const w = byId("ratio-width");
   const h = byId("ratio-height");
   const [width, height] = custom ? [w.valueAsNumber, h.valueAsNumber] : preset.split(":").map(Number);
@@ -713,6 +865,8 @@ function updateRatio() {
   if (validRatio) {
     outputRatio = preset === "auto" ? null : ratio;
     drawPreview();
+  } else {
+    updateOutputInfo();
   }
   updateButtons();
 }
@@ -740,9 +894,8 @@ async function save() {
     const edge = Number(byId("edge").value);
     const radius = Number(byId("radius").value);
     const format = byId("format").value.toLowerCase();
-    const maxPixels = longEdge === 8192 ? highQualityMaxPixels : standardMaxPixels;
     await yieldToPage();
-    const ctx = prepare(canvas, layout, longEdge, maxPixels);
+    const ctx = prepare(canvas, layout, longEdge);
     let lastYield = performance.now();
     for (const [index, tile] of layout.tiles.entries()) {
       const url = URL.createObjectURL(tile.photo.file);
@@ -804,6 +957,8 @@ document.addEventListener("dragover", event => event.preventDefault());
 document.addEventListener("drop", event => event.preventDefault());
 for (const id of ["gap", "edge", "radius"]) byId(id).oninput = drawPreview;
 byId("ratio").onchange = updateRatio;
+byId("trim").onchange = drawPreview;
+byId("size").onchange = updateOutputInfo;
 for (const id of ["ratio-width", "ratio-height"]) byId(id).oninput = updateRatio;
 byId("prev").onclick = () => { const i = photos.indexOf(selected); interchange(i, i - 1); refresh(); };
 byId("next").onclick = () => { const i = photos.indexOf(selected); interchange(i, i + 1); refresh(); };
