@@ -87,7 +87,8 @@ async function loadPhoto(file) {
 }
 
 function rowsFor(items, gap) {
-  const target = Math.min(720, Math.max(160, referenceWidth / Math.sqrt(items.length * 1.9)));
+  const innerWidth = referenceWidth - 2 * gap;
+  const target = Math.min(720, Math.max(160, innerWidth / Math.sqrt(items.length * 1.9)));
   const costs = Array(items.length + 1).fill(Infinity);
   const breaks = [];
   costs[items.length] = 0;
@@ -97,7 +98,7 @@ function rowsFor(items, gap) {
     for (let end = start; end < Math.min(start + 32, items.length); end++) {
       sum += items[end].ratio;
       hasHero ||= items[end] === featured;
-      const height = (referenceWidth - gap * (end - start)) / sum;
+      const height = (innerWidth - gap * (end - start)) / sum;
       const preferred = target * (hasHero && items.length > 2 ? 1.45 : 1);
       const cost = Math.log(height / preferred) ** 2 + costs[end + 1];
       if (cost < costs[start]) {
@@ -112,12 +113,13 @@ function rowsFor(items, gap) {
 }
 
 function measure(rows, gap) {
+  const innerWidth = referenceWidth - 2 * gap;
   const tiles = [];
-  let top = 0;
+  let top = gap;
   for (const row of rows) {
     const ratioSum = row.reduce((sum, photo) => sum + photo.ratio, 0);
-    const height = (referenceWidth - gap * (row.length - 1)) / ratioSum;
-    let left = 0;
+    const height = (innerWidth - gap * (row.length - 1)) / ratioSum;
+    let left = gap;
     for (const photo of row) {
       const width = height * photo.ratio;
       tiles.push({photo, left, top, width, height});
@@ -125,7 +127,7 @@ function measure(rows, gap) {
     }
     top += height + gap;
   }
-  return {tiles, height: top - gap};
+  return {tiles, height: top};
 }
 
 function autoOrder() {
