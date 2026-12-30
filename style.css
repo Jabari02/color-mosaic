@@ -1,7 +1,14 @@
 :root{color-scheme:dark;--ink:#f4eadd;--quiet:#bdb0a1;--line:#403630;--accent:#edb183;--panel:#231e1b;background:#181513;color:var(--ink);font:15px/1.55 system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:0 auto;max-width:1520px;padding:38px clamp(18px,5vw,72px)}
-header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:26px}
+.site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:26px}
+.site-links{display:flex;align-items:center;gap:10px;flex:none}
+.site-links a{display:inline-grid;place-items:center;min-height:44px;color:var(--quiet);text-decoration:none}
+.site-links a:hover{color:var(--ink)}
+.author-link{font-size:13px;padding-inline:3px}
+.author-link:hover{text-decoration:underline}
+.repo-link{width:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.repo-link:hover{border-color:var(--accent)}
 h1,h2,p{margin:0}h1{font:500 clamp(36px,6vw,61px)/1.12 Georgia,"Songti SC",serif;letter-spacing:.04em}
 header p{margin-top:9px;color:var(--quiet)}h2{font-size:15px;font-weight:650;letter-spacing:.06em}
 main{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;align-items:start}
