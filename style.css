@@ -314,12 +314,12 @@ button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default
 #mosaic-size { font-size: 12px; color: var(--muted); }
 .mosaic-actions button { min-height: 44px; min-width: 42px; white-space: nowrap; }
 #zoom-out, #zoom-in { font-size: 18px; line-height: 1; }
-#mosaic-viewport { flex: 1; min-height: 0; overflow: auto; background: #141310; overscroll-behavior: contain; }
+#mosaic-viewport { flex: 1; min-height: 0; overflow: auto; background: #efefed; color-scheme: light; overscroll-behavior: contain; }
 #mosaic-viewport:focus-visible { outline-offset: -3px; }
 #mosaic-viewport.can-pan { cursor: grab; }
 #mosaic-viewport.panning { cursor: grabbing; }
 #mosaic-scene { display: grid; place-items: center; width: max-content; height: max-content; min-width: 100%; min-height: 100%; padding: 8px; }
-#mosaic-canvas { display: block; user-select: none; }
+#mosaic-canvas { display: block; user-select: none; outline: 1px solid #cececa; }
 @media (max-width: 760px) {
   .trim-choice { min-height: 44px; }
   #open-mosaic { min-height: 44px; }
