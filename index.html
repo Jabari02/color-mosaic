@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>色序拼图｜抖音热门风格 · 色彩渐变照片拼图</title>
 <meta name="description" content="把多张照片排成从冷到暖的渐变拼图。保留完整画面，支持高清 JPG 和 PNG，照片在浏览器本地处理。">
-<link rel="stylesheet" href="./style.css">
-<script src="./app.js" defer></script>
+<link rel="stylesheet" href="./style.css?v=1.2.0">
+<script src="./app.js?v=1.2.0" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -35,6 +35,26 @@
 <aside aria-label="拼图设置">
   <section>
     <h2>版面</h2>
+    <label class="ratio-picker" for="ratio">拼图比例
+      <select id="ratio">
+        <option value="auto">自然比例</option>
+        <option value="1:1">朋友圈 · 1:1</option>
+        <option value="3:4">小红书 · 3:4</option>
+        <option value="9:16">抖音 · 9:16</option>
+        <option value="16:9">横版 · 16:9</option>
+        <option value="4:3">横版 · 4:3</option>
+        <option value="4:5">竖版 · 4:5</option>
+        <option value="custom">自定义比例</option>
+      </select>
+    </label>
+    <div id="custom-ratio" hidden>
+      <div class="settings">
+        <label>宽<input id="ratio-width" type="number" min="0" max="10000" step="any" value="4" inputmode="decimal" aria-describedby="ratio-range"></label>
+        <label>高<input id="ratio-height" type="number" min="0" max="10000" step="any" value="5" inputmode="decimal" aria-describedby="ratio-range"></label>
+      </div>
+      <p id="ratio-range" class="hint">宽和高须为正数，各不超过 10,000。比例范围为 1:8 至 8:1。</p>
+      <p id="ratio-error" class="hint" role="status" hidden>比例无效，请检查宽和高。</p>
+    </div>
     <label class="slider">间距 <output id="gap-value">3</output><input id="gap" type="range" min="0" max="18" value="3"></label>
     <label class="slider">柔边 <output id="edge-value">2</output><input id="edge" type="range" min="0" max="10" value="2"></label>
     <button id="auto" disabled>重新按颜色排列</button>
@@ -46,6 +66,10 @@
       <label>格式<select id="format"><option>JPG</option><option>PNG</option></select></label>
     </div>
     <button id="save" class="primary" disabled>下载拼图</button>
+    <div id="export-state" hidden>
+      <progress id="export-progress" aria-label="导出进度"></progress>
+      <p id="export-message" role="status" aria-live="polite"></p>
+    </div>
   </section>
 </aside>
 </div>
@@ -57,16 +81,33 @@
     <div id="drag-source" class="drag-outline" hidden aria-hidden="true"></div>
     <div id="drag-target" class="drag-outline" hidden aria-hidden="true"></div>
   </div>
+  <p id="fit-hint" class="hint" hidden>为保留完整画面，剩余空间以暖黑底居中留边。</p>
   <p id="drag-hint" class="hint" hidden>拖动预览中的照片交换位置。触屏长按后拖动，也可用下方按钮调整。</p>
   <section id="edit" hidden>
     <div class="work-head"><h2>照片顺序</h2><span>按版面从左到右、从上到下</span></div>
     <div class="edit-actions">
-      <button id="prev">左移</button><button id="next">右移</button><button id="hero">设为主图</button><button id="swap">互换位置</button><button id="remove">移除</button>
+      <button id="inspect">查看大图</button><button id="prev">左移</button><button id="next">右移</button><button id="hero">设为主图</button><button id="swap">互换位置</button><button id="remove">移除</button>
     </div>
     <div id="strip" aria-label="照片列表"></div>
   </section>
 </div>
 </main>
 <canvas id="drag-ghost" hidden aria-hidden="true"></canvas>
+<dialog id="photo-viewer" aria-labelledby="viewer-title">
+  <div class="viewer-head">
+    <h2 id="viewer-title">照片大图</h2>
+    <span id="viewer-count" role="status"></span>
+    <button id="viewer-close" type="button" autofocus>关闭</button>
+  </div>
+  <div class="viewer-frame">
+    <img id="viewer-image" alt="">
+    <p id="viewer-error" role="status" hidden>这张照片暂时无法显示。</p>
+  </div>
+  <div class="viewer-actions">
+    <button id="viewer-prev" type="button">上一张</button>
+    <button id="viewer-select" type="button">选中这张</button>
+    <button id="viewer-next" type="button">下一张</button>
+  </div>
+</dialog>
 </body>
 </html>

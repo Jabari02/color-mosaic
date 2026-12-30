@@ -13,11 +13,18 @@ let featured = null;
 let swapSource = null;
 let busy = false;
 let nextId = 1;
+let outputRatio = null;
+let validRatio = true;
 let previewLayout = null;
 let drag = null;
 const sourceOutline = byId("drag-source");
 const targetOutline = byId("drag-target");
 const ghost = byId("drag-ghost");
+const viewer = byId("photo-viewer");
+const viewerImage = byId("viewer-image");
+let viewerIndex = -1;
+let viewerUrl;
+let viewerChoice = null;
 
 function status(message) {
   byId("status").textContent = message;
@@ -27,7 +34,7 @@ function setBusy(value) {
   if (value) cancelDrag();
   busy = value;
   input.disabled = value;
-  for (const id of ["gap", "edge", "size", "format"]) byId(id).disabled = value;
+  for (const id of ["gap", "edge", "size", "format", "ratio", "ratio-width", "ratio-height"]) byId(id).disabled = value;
   updateButtons();
 }
 
@@ -86,9 +93,12 @@ async function loadPhoto(file) {
   }
 }
 
-function rowsFor(items, gap) {
+function preferredRowHeight(count, gap) {
+  return Math.min(720, Math.max(160, (referenceWidth - 2 * gap) / Math.sqrt(count * 1.9)));
+}
+
+function rowsFor(items, gap, target = preferredRowHeight(items.length, gap)) {
   const innerWidth = referenceWidth - 2 * gap;
-  const target = Math.min(720, Math.max(160, innerWidth / Math.sqrt(items.length * 1.9)));
   const costs = Array(items.length + 1).fill(Infinity);
   const breaks = [];
   costs[items.length] = 0;
@@ -112,14 +122,14 @@ function rowsFor(items, gap) {
   return rows;
 }
 
-function measure(rows, gap) {
-  const innerWidth = referenceWidth - 2 * gap;
+function measure(rows, gap, innerWidth = referenceWidth - 2 * gap, frameHeight = null) {
   const tiles = [];
   let top = gap;
+  const leftMargin = (referenceWidth - innerWidth) / 2;
   for (const row of rows) {
     const ratioSum = row.reduce((sum, photo) => sum + photo.ratio, 0);
     const height = (innerWidth - gap * (row.length - 1)) / ratioSum;
-    let left = gap;
+    let left = leftMargin;
     for (const photo of row) {
       const width = height * photo.ratio;
       tiles.push({photo, left, top, width, height});
@@ -127,14 +137,62 @@ function measure(rows, gap) {
     }
     top += height + gap;
   }
-  return {tiles, height: top};
+  const height = frameHeight ?? top;
+  const offset = Math.max(0, (height - top) / 2);
+  if (offset) for (const tile of tiles) tile.top += offset;
+  return {tiles, height, spare: Math.max(leftMargin - gap, offset)};
+}
+
+function fitFrame(items, gap, frameHeight) {
+  const maxWidth = referenceWidth - 2 * gap;
+  const target = preferredRowHeight(items.length, gap);
+  let best = null;
+  let bestScore = -Infinity;
+  // Try both shorter and taller rows while preserving the existing photo order.
+  for (let step = -18; step <= 23; step++) {
+    const rows = rowsFor(items, gap, target * 1.13 ** step);
+    let heightPerWidth = 0;
+    let internalGapHeight = 0;
+    let widestGap = 0;
+    const verticalGaps = (rows.length + 1) * gap;
+    if (verticalGaps >= frameHeight) continue;
+    for (const row of rows) {
+      const rowGaps = gap * (row.length - 1);
+      const ratioSum = row.reduce((sum, photo) => sum + photo.ratio, 0);
+      heightPerWidth += 1 / ratioSum;
+      internalGapHeight += rowGaps / ratioSum;
+      widestGap = Math.max(widestGap, rowGaps);
+    }
+    // Each row height is linear in its width, so all rows can fit at one shared width.
+    const width = Math.min(maxWidth, (frameHeight - verticalGaps + internalGapHeight) / heightPerWidth);
+    if (width <= widestGap) continue;
+    const layout = measure(rows, gap, width, frameHeight);
+    const area = layout.tiles.reduce((sum, tile) => sum + tile.width * tile.height, 0);
+    const hero = layout.tiles.find(tile => tile.photo === featured);
+    const heroBonus = hero ? Math.min(0.025, hero.width * hero.height / area * 0.06) : 0;
+    const score = area / (maxWidth * frameHeight) + heroBonus;
+    if (score > bestScore) {
+      best = layout;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function layoutFor(items, gap) {
+  if (!outputRatio) return measure(rowsFor(items, gap), gap);
+  const height = referenceWidth / outputRatio;
+  const layout = fitFrame(items, gap, height);
+  if (layout) return layout;
+  // A very large batch in a short frame can leave no room for the requested gaps.
+  return {...fitFrame(items, 0, height), reducedGap: true};
 }
 
 function autoOrder() {
   if (!photos.length) return;
   const sorted = [...photos].sort((a, b) => a.score - b.score || a.id - b.id);
   const gap = Number(byId("gap").value);
-  const layout = measure(rowsFor(sorted, gap), gap);
+  const layout = layoutFor(sorted, gap);
   const diagonal = tile => (tile.left + tile.width / 2) / referenceWidth
     + (tile.top + tile.height / 2) / layout.height;
   const indices = layout.tiles.map((_, i) => i).sort((a, b) => diagonal(layout.tiles[a]) - diagonal(layout.tiles[b]));
@@ -148,13 +206,24 @@ function autoOrder() {
 function prepare(canvas, layout, longEdge, maxPixels = standardMaxPixels) {
   const longest = Math.max(referenceWidth, layout.height);
   const scale = Math.min(longEdge / longest, Math.sqrt(maxPixels / (referenceWidth * layout.height)));
-  canvas.width = Math.max(1, Math.floor(referenceWidth * scale));
-  canvas.height = Math.max(1, Math.floor(layout.height * scale));
+  const landscape = referenceWidth >= layout.height;
+  const shortRatio = Math.min(referenceWidth, layout.height) / longest;
+  let longSide = Math.max(1, Math.floor(longest * scale));
+  let shortSide = Math.max(1, Math.round(longSide * shortRatio));
+  while (longSide * shortSide > maxPixels) {
+    longSide--;
+    shortSide = Math.max(1, Math.round(longSide * shortRatio));
+  }
+  canvas.width = landscape ? longSide : shortSide;
+  canvas.height = landscape ? shortSide : longSide;
   const ctx = canvas.getContext("2d", {alpha: false});
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingQuality = "high";
-  ctx.setTransform(canvas.width / referenceWidth, 0, 0, canvas.height / layout.height, 0, 0);
+  const rasterScale = longSide / longest;
+  ctx.setTransform(rasterScale, 0, 0, rasterScale,
+    (canvas.width - referenceWidth * rasterScale) / 2,
+    (canvas.height - layout.height * rasterScale) / 2);
   return ctx;
 }
 
@@ -179,12 +248,15 @@ function paint(ctx, tile, image, edge) {
 
 function currentLayout() {
   const gap = Number(byId("gap").value);
-  return measure(rowsFor(photos, gap), gap);
+  return layoutFor(photos, gap);
 }
 
 function drawPreview() {
   cancelDrag();
+  if (!busy) byId("export-state").hidden = true;
   previewLayout = null;
+  const fitHint = byId("fit-hint");
+  fitHint.hidden = true;
   preview.classList.toggle("can-drag", photos.length > 1);
   byId("drag-hint").hidden = photos.length < 2;
   byId("count").textContent = photos.length + " 张";
@@ -198,6 +270,13 @@ function drawPreview() {
   }
   const layout = currentLayout();
   previewLayout = layout;
+  preview.parentElement.style.setProperty("--preview-screen-width", (74 * referenceWidth / layout.height) + "vh");
+  if (layout.reducedGap || layout.spare >= 24) {
+    fitHint.hidden = false;
+    fitHint.textContent = layout.reducedGap
+      ? "照片较多，已取消间距以适应当前比例。"
+      : "为保留完整画面，剩余空间以暖黑底居中留边。";
+  }
   const ctx = prepare(preview, layout, 1600);
   for (const tile of layout.tiles) paint(ctx, tile, tile.photo.thumbnail, Number(byId("edge").value));
 }
@@ -205,6 +284,7 @@ function drawPreview() {
 function updateButtons() {
   const index = photos.indexOf(selected);
   const disabled = busy || index < 0;
+  byId("inspect").disabled = disabled;
   byId("prev").disabled = disabled || index === 0;
   byId("next").disabled = disabled || index === photos.length - 1;
   byId("hero").disabled = disabled;
@@ -213,7 +293,7 @@ function updateButtons() {
   byId("swap").textContent = swapSource ? "取消互换" : "互换位置";
   byId("remove").disabled = disabled;
   byId("auto").disabled = busy || photos.length < 2;
-  byId("save").disabled = busy || !photos.length;
+  byId("save").disabled = busy || !photos.length || !validRatio;
 }
 
 function refresh(focusPhoto = false) {
@@ -248,6 +328,64 @@ function refresh(focusPhoto = false) {
   if (focusPhoto && selected) strip.children[photos.indexOf(selected)]?.focus();
   updateButtons();
 }
+
+function releaseViewerImage() {
+  viewerImage.removeAttribute("src");
+  if (viewerUrl) URL.revokeObjectURL(viewerUrl);
+  viewerUrl = null;
+}
+
+function showViewerPhoto(index) {
+  const photo = photos[index];
+  if (!photo) return;
+  releaseViewerImage();
+  viewerIndex = index;
+  viewerImage.hidden = false;
+  byId("viewer-error").hidden = true;
+  viewerUrl = URL.createObjectURL(photo.file);
+  viewerImage.alt = "第 " + (index + 1) + " 张照片";
+  viewerImage.src = viewerUrl;
+  byId("viewer-count").textContent = (index + 1) + " / " + photos.length;
+  byId("viewer-prev").disabled = index === 0;
+  byId("viewer-next").disabled = index === photos.length - 1;
+  byId("viewer-select").disabled = selected === photo;
+  if (viewer.open && (!viewer.contains(document.activeElement) || document.activeElement.disabled)) {
+    byId("viewer-close").focus();
+  }
+}
+
+byId("inspect").onclick = () => {
+  if (busy || !selected) return;
+  showViewerPhoto(photos.indexOf(selected));
+  viewer.showModal();
+};
+byId("viewer-prev").onclick = () => showViewerPhoto(viewerIndex - 1);
+byId("viewer-next").onclick = () => showViewerPhoto(viewerIndex + 1);
+byId("viewer-close").onclick = () => viewer.close();
+byId("viewer-select").onclick = () => {
+  viewerChoice = photos[viewerIndex];
+  swapSource = null;
+  viewer.close();
+};
+viewer.addEventListener("keydown", event => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  showViewerPhoto(viewerIndex + (event.key === "ArrowLeft" ? -1 : 1));
+});
+viewer.addEventListener("close", () => {
+  releaseViewerImage();
+  viewerIndex = -1;
+  if (viewerChoice) {
+    selected = viewerChoice;
+    viewerChoice = null;
+    refresh(true);
+  }
+});
+viewerImage.addEventListener("error", () => {
+  if (!viewer.open || !viewerUrl) return;
+  viewerImage.hidden = true;
+  byId("viewer-error").hidden = false;
+});
 
 function interchange(a, b) {
   [photos[a], photos[b]] = [photos[b], photos[a]];
@@ -404,18 +542,51 @@ async function addFiles(files) {
   }
 }
 
+function updateRatio() {
+  const preset = byId("ratio").value;
+  const custom = preset === "custom";
+  byId("custom-ratio").hidden = !custom;
+  const w = byId("ratio-width");
+  const h = byId("ratio-height");
+  const [width, height] = custom ? [w.valueAsNumber, h.valueAsNumber] : preset.split(":").map(Number);
+  const ratio = width / height;
+  validRatio = !custom || (width > 0 && height > 0 && width <= 10000 && height <= 10000 && ratio >= 1 / 8 && ratio <= 8);
+  byId("ratio-error").hidden = validRatio;
+  for (const field of [w, h]) field.setAttribute("aria-invalid", String(!validRatio));
+  if (validRatio) {
+    outputRatio = preset === "auto" ? null : ratio;
+    drawPreview();
+  }
+  updateButtons();
+}
+
+const yieldToPage = () => new Promise(resolve => setTimeout(resolve, 30));
+
 async function save() {
+  if (busy || !photos.length || !validRatio) return;
   setBusy(true);
   const canvas = document.createElement("canvas");
+  const progress = byId("export-progress");
+  const message = byId("export-message");
+  const button = byId("save");
+  const total = photos.length;
+  byId("export-state").hidden = false;
+  progress.hidden = false;
+  progress.max = total;
+  progress.value = 0;
+  button.textContent = "正在导出…";
+  message.textContent = "正在绘制 0 / " + total + " 张";
   let exportUrl;
   try {
-    const layout = currentLayout();
+    const layout = previewLayout;
     const longEdge = Number(byId("size").value);
-    const maxPixels = longEdge === 8192 ? highQualityMaxPixels : standardMaxPixels;
-    const ctx = prepare(canvas, layout, longEdge, maxPixels);
     const edge = Number(byId("edge").value);
+    const format = byId("format").value.toLowerCase();
+    const maxPixels = longEdge === 8192 ? highQualityMaxPixels : standardMaxPixels;
+    await yieldToPage();
+    const ctx = prepare(canvas, layout, longEdge, maxPixels);
+    let lastYield = performance.now();
     for (const [index, tile] of layout.tiles.entries()) {
-      status("绘制导出图 " + (index + 1) + " / " + layout.tiles.length);
       const url = URL.createObjectURL(tile.photo.file);
       const image = new Image();
       try {
@@ -426,9 +597,16 @@ async function save() {
         image.removeAttribute("src");
         URL.revokeObjectURL(url);
       }
+      progress.value = index + 1;
+      message.textContent = "正在绘制 " + (index + 1) + " / " + total + " 张";
+      if (index === 0 || index + 1 === total || performance.now() - lastYield >= 50) {
+        await yieldToPage();
+        lastYield = performance.now();
+      }
     }
-    const format = byId("format").value.toLowerCase();
-    status("正在编码 " + format.toUpperCase());
+    progress.removeAttribute("value");
+    message.textContent = "正在生成 " + format.toUpperCase() + " 文件…";
+    await yieldToPage();
     const blob = await new Promise(resolve => canvas.toBlob(resolve, format === "png" ? "image/png" : "image/jpeg", 0.94));
     if (!blob) throw new Error("Encoding failed");
     const link = document.createElement("a");
@@ -436,12 +614,14 @@ async function save() {
     link.href = exportUrl;
     link.download = "color-mosaic." + format;
     link.click();
-    status("已生成 " + canvas.width + " × " + canvas.height + " px");
+    message.textContent = "已生成 " + canvas.width + " × " + canvas.height + " px";
   } catch {
-    status("设备无法完成此尺寸的导出。照片和排版已保留，请选择较低分辨率重试。");
+    message.textContent = "导出未完成，照片和排版已保留。可降低分辨率后重试。";
   } finally {
     if (exportUrl) setTimeout(() => URL.revokeObjectURL(exportUrl), 30000);
     canvas.width = canvas.height = 1;
+    progress.hidden = true;
+    button.textContent = "下载拼图";
     setBusy(false);
   }
 }
@@ -465,6 +645,8 @@ drop.ondrop = event => {
 document.addEventListener("dragover", event => event.preventDefault());
 document.addEventListener("drop", event => event.preventDefault());
 for (const id of ["gap", "edge"]) byId(id).oninput = drawPreview;
+byId("ratio").onchange = updateRatio;
+for (const id of ["ratio-width", "ratio-height"]) byId(id).oninput = updateRatio;
 byId("prev").onclick = () => { const i = photos.indexOf(selected); interchange(i, i - 1); refresh(); };
 byId("next").onclick = () => { const i = photos.indexOf(selected); interchange(i, i + 1); refresh(); };
 byId("hero").onclick = () => { featured = featured === selected ? null : selected; refresh(); };
