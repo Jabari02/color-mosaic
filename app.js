@@ -22,9 +22,36 @@ const targetOutline = byId("drag-target");
 const ghost = byId("drag-ghost");
 const viewer = byId("photo-viewer");
 const viewerImage = byId("viewer-image");
+const viewerConfirm = byId("viewer-confirm");
+const viewerToolbar = viewer.querySelector(".viewer-toolbar");
 let viewerIndex = -1;
 let viewerUrl;
 let viewerChoice = null;
+
+const themeButton = byId("theme");
+const themePreference = "color-mosaic-theme";
+
+function applyTheme(dark) {
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  themeButton.setAttribute("aria-pressed", String(dark));
+  themeButton.firstElementChild.textContent = dark ? "浅色" : "深色";
+}
+
+try {
+  applyTheme(localStorage.getItem(themePreference) === "dark");
+} catch {
+  applyTheme(false);
+}
+
+themeButton.onclick = () => {
+  const dark = document.documentElement.dataset.theme !== "dark";
+  applyTheme(dark);
+  try {
+    localStorage.setItem(themePreference, dark ? "dark" : "light");
+  } catch {
+    // The theme still works for the current page when storage is unavailable.
+  }
+};
 
 function status(message) {
   byId("status").textContent = message;
@@ -349,13 +376,37 @@ function showViewerPhoto(index) {
   byId("viewer-prev").disabled = index === 0;
   byId("viewer-next").disabled = index === photos.length - 1;
   byId("viewer-select").disabled = selected === photo;
+  updateViewerHero();
   if (viewer.open && (!viewer.contains(document.activeElement) || document.activeElement.disabled)) {
     byId("viewer-close").focus();
   }
 }
 
+function updateViewerHero() {
+  const isHero = featured === photos[viewerIndex];
+  byId("viewer-hero").textContent = isHero ? "取消主图" : "设为主图";
+  byId("viewer-badge").hidden = !isHero;
+}
+
+function confirmViewerRemoval(show) {
+  viewerConfirm.hidden = !show;
+  viewerToolbar.hidden = show;
+  if (show) byId("viewer-cancel-remove").focus();
+}
+
+function removePhoto(index) {
+  const [photo] = photos.splice(index, 1);
+  if (photo === featured) featured = null;
+  if (photo === selected) selected = photos[Math.min(index, photos.length - 1)] || null;
+  swapSource = null;
+  photo.thumbnail.width = photo.thumbnail.height = 1;
+  status("已从拼图移除照片");
+  refresh();
+}
+
 byId("inspect").onclick = () => {
   if (busy || !selected) return;
+  byId("viewer-status").textContent = "";
   showViewerPhoto(photos.indexOf(selected));
   viewer.showModal();
 };
@@ -367,18 +418,52 @@ byId("viewer-select").onclick = () => {
   swapSource = null;
   viewer.close();
 };
+byId("viewer-hero").onclick = () => {
+  const photo = photos[viewerIndex];
+  featured = featured === photo ? null : photo;
+  refresh();
+  updateViewerHero();
+  byId("viewer-status").textContent = featured ? "已设为主图" : "已取消主图";
+};
+byId("viewer-remove").onclick = () => confirmViewerRemoval(true);
+byId("viewer-cancel-remove").onclick = () => {
+  confirmViewerRemoval(false);
+  byId("viewer-remove").focus();
+};
+byId("viewer-apply-remove").onclick = () => {
+  if (viewerConfirm.hidden) return;
+  const index = viewerIndex;
+  confirmViewerRemoval(false);
+  removePhoto(index);
+  if (!photos.length) {
+    viewer.close();
+    return;
+  }
+  showViewerPhoto(Math.min(index, photos.length - 1));
+  byId("viewer-close").focus();
+  byId("viewer-status").textContent = "已从拼图移除照片";
+};
+viewer.addEventListener("cancel", event => {
+  if (viewerConfirm.hidden) return;
+  event.preventDefault();
+  byId("viewer-cancel-remove").click();
+});
 viewer.addEventListener("keydown", event => {
+  if (!viewerConfirm.hidden) return;
   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
   event.preventDefault();
   showViewerPhoto(viewerIndex + (event.key === "ArrowLeft" ? -1 : 1));
 });
 viewer.addEventListener("close", () => {
   releaseViewerImage();
+  confirmViewerRemoval(false);
   viewerIndex = -1;
   if (viewerChoice) {
     selected = viewerChoice;
     viewerChoice = null;
     refresh(true);
+  } else if (!photos.length) {
+    input.focus();
   }
 });
 viewerImage.addEventListener("error", () => {
@@ -655,14 +740,6 @@ byId("swap").onclick = () => {
   status(swapSource ? "请选择要互换的另一张照片" : "已取消互换");
   updateButtons();
 };
-byId("remove").onclick = () => {
-  const index = photos.indexOf(selected);
-  photos.splice(index, 1);
-  if (selected === featured) featured = null;
-  selected = photos[Math.min(index, photos.length - 1)] || null;
-  swapSource = null;
-  status("已移除照片");
-  refresh();
-};
+byId("remove").onclick = () => removePhoto(photos.indexOf(selected));
 byId("auto").onclick = () => { autoOrder(); swapSource = null; status("已按颜色排列"); refresh(); };
 byId("save").onclick = save;

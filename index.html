@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>色序拼图｜抖音热门风格 · 色彩渐变照片拼图</title>
 <meta name="description" content="把多张照片排成从冷到暖的渐变拼图。保留完整画面，支持高清 JPG 和 PNG，照片在浏览器本地处理。">
-<link rel="stylesheet" href="./style.css?v=1.2.0">
-<script src="./app.js?v=1.2.0" defer></script>
+<link rel="stylesheet" href="./style.css?v=1.3.0">
+<script src="./app.js?v=1.3.0" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -22,19 +22,23 @@
         <path d="M12 .75a11.25 11.25 0 0 0-3.56 21.92c.56.1.77-.24.77-.54v-2.1c-3.13.68-3.79-1.33-3.79-1.33-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.68.08-.68 1.13.08 1.73 1.16 1.73 1.16 1 1.72 2.64 1.22 3.26.93.1-.73.39-1.23.71-1.51-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.24 1.16-3.03-.12-.28-.5-1.43.11-2.98 0 0 .94-.3 3.09 1.15a10.77 10.77 0 0 1 5.62 0c2.14-1.45 3.08-1.15 3.08-1.15.62 1.55.23 2.7.12 2.98.72.79 1.15 1.8 1.15 3.03 0 4.32-2.63 5.27-5.14 5.55.4.35.77 1.03.77 2.08v3.01c0 .3.2.65.78.54A11.25 11.25 0 0 0 12 .75Z"/>
       </svg>
     </a>
+    <button id="theme" type="button" aria-label="深色外观" aria-pressed="false"><span aria-hidden="true">深色</span></button>
   </div>
 </header>
 <main>
 <div class="sidebar">
 <div class="upload" aria-label="照片导入">
-  <label id="drop" for="files"><strong>选择照片</strong><span>也可以把多张照片拖到这里</span></label>
+  <label id="drop" for="files">
+    <span class="upload-symbol" aria-hidden="true">+</span>
+    <span><strong>选择照片</strong><small>可多选，也可拖入照片</small></span>
+  </label>
   <input id="files" type="file" accept="image/*" multiple aria-label="选择照片">
   <p class="hint">照片只在当前浏览器处理。</p>
   <p id="status" role="status" aria-live="polite"></p>
 </div>
-<aside aria-label="拼图设置">
+<aside id="controls" aria-label="拼图设置" tabindex="-1">
   <section>
-    <h2>版面</h2>
+    <h2>画幅与边缘</h2>
     <label class="ratio-picker" for="ratio">拼图比例
       <select id="ratio">
         <option value="auto">自然比例</option>
@@ -74,9 +78,9 @@
 </aside>
 </div>
 <div class="work">
-  <div class="work-head"><h2>拼图预览</h2><span id="count">0 张</span></div>
+  <div class="work-head"><h2>拼图预览</h2><div class="work-meta"><a class="mobile-controls" href="#controls">调整与下载</a><span id="count">0 张</span></div></div>
   <div class="stage">
-    <div id="empty"><div class="frames" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><p>添加照片后查看拼图</p></div>
+    <div id="empty"><div class="frames" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><p>添加照片后查看拼图</p></div>
     <canvas id="preview" hidden aria-label="拼图预览" aria-describedby="drag-hint"></canvas>
     <div id="drag-source" class="drag-outline" hidden aria-hidden="true"></div>
     <div id="drag-target" class="drag-outline" hidden aria-hidden="true"></div>
@@ -85,29 +89,46 @@
   <p id="drag-hint" class="hint" hidden>拖动预览中的照片交换位置。触屏长按后拖动，也可用下方按钮调整。</p>
   <section id="edit" hidden>
     <div class="work-head"><h2>照片顺序</h2><span>按版面从左到右、从上到下</span></div>
+    <div id="strip" aria-label="照片列表"></div>
     <div class="edit-actions">
       <button id="inspect">查看大图</button><button id="prev">左移</button><button id="next">右移</button><button id="hero">设为主图</button><button id="swap">互换位置</button><button id="remove">移除</button>
     </div>
-    <div id="strip" aria-label="照片列表"></div>
   </section>
 </div>
 </main>
 <canvas id="drag-ghost" hidden aria-hidden="true"></canvas>
 <dialog id="photo-viewer" aria-labelledby="viewer-title">
   <div class="viewer-head">
-    <h2 id="viewer-title">照片大图</h2>
-    <span id="viewer-count" role="status"></span>
+    <div class="viewer-title">
+      <h2 id="viewer-title">照片大图</h2>
+      <span id="viewer-count" role="status"></span>
+      <span id="viewer-badge" hidden>主图</span>
+    </div>
     <button id="viewer-close" type="button" autofocus>关闭</button>
   </div>
   <div class="viewer-frame">
     <img id="viewer-image" alt="">
     <p id="viewer-error" role="status" hidden>这张照片暂时无法显示。</p>
   </div>
-  <div class="viewer-actions">
-    <button id="viewer-prev" type="button">上一张</button>
-    <button id="viewer-select" type="button">选中这张</button>
-    <button id="viewer-next" type="button">下一张</button>
+  <div class="viewer-toolbar">
+    <div class="viewer-nav">
+      <button id="viewer-prev" type="button">上一张</button>
+      <button id="viewer-next" type="button">下一张</button>
+    </div>
+    <div class="viewer-edit">
+      <button id="viewer-select" type="button">选中这张</button>
+      <button id="viewer-hero" type="button">设为主图</button>
+      <button id="viewer-remove" class="quiet-danger" type="button">移除</button>
+    </div>
   </div>
+  <div id="viewer-confirm" class="viewer-confirm" hidden>
+    <p>从拼图中移除这张照片？本地原文件会保留。</p>
+    <div>
+      <button id="viewer-cancel-remove" type="button">取消</button>
+      <button id="viewer-apply-remove" class="danger" type="button">确认移除</button>
+    </div>
+  </div>
+  <p id="viewer-status" role="status" class="sr-only"></p>
 </dialog>
 </body>
 </html>
