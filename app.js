@@ -3,8 +3,8 @@
 const byId = id => document.getElementById(id);
 const input = byId("files");
 const preview = byId("preview");
-const matte = [25, 20, 17];
-const background = "rgb(" + matte.join(",") + ")";
+let matte = [25, 20, 17];
+let background = "#191411";
 const featherMasks = new Map();
 const referenceWidth = 1600;
 const standardMaxPixels = 26_000_000;
@@ -64,7 +64,7 @@ function setBusy(value) {
   if (value) cancelDrag();
   busy = value;
   input.disabled = value;
-  for (const id of ["gap", "edge", "radius", "trim", "size", "format", "ratio", "ratio-width", "ratio-height"]) byId(id).disabled = value;
+  for (const id of ["gap", "edge", "radius", "trim", "size", "format", "ratio", "ratio-width", "ratio-height", "layout-mode", "sort", "seam", "seam-color"]) byId(id).disabled = value;
   updateButtons();
 }
 
@@ -80,13 +80,16 @@ async function identical(first, second) {
   return true;
 }
 
-function warmth(image) {
+function colorFeatures(image) {
   const sample = document.createElement("canvas");
   sample.width = sample.height = 24;
   const ctx = sample.getContext("2d", {willReadFrequently: true});
   ctx.drawImage(image, 0, 0, 24, 24);
   const {data} = ctx.getImageData(0, 0, 24, 24);
   let weighted = 0;
+  let weightedWarmth = 0;
+  let light = 0;
+  let opacity = 0;
   let total = 0;
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b, a] = data.subarray(i, i + 4);
@@ -95,10 +98,84 @@ function warmth(image) {
     const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     const weight = a / 255 * (0.15 + saturation) * (0.22 + value / 255);
     const temperature = (r - b + 0.13 * (g - b)) / Math.max(50, value);
+    weightedWarmth += weight * temperature * saturation;
     weighted += weight * (temperature * saturation + 0.12 * (luminance - 0.5));
+    light += a * luminance;
+    opacity += a;
     total += weight;
   }
-  return total ? weighted / total : 0;
+  return {score: total ? weighted / total : 0, warm: total ? weightedWarmth / total : 0, light: opacity ? light / opacity : 0};
+}
+
+function readExifTime(tiff) {
+  if (tiff.byteLength < 8) return null;
+  const order = tiff.getUint16(0);
+  if (order !== 0x4949 && order !== 0x4d4d) return null;
+  const little = order === 0x4949;
+  const u16 = offset => tiff.getUint16(offset, little);
+  const u32 = offset => tiff.getUint32(offset, little);
+  if (u16(2) !== 42) return null;
+
+  function entry(directory, tag) {
+    if (directory < 8 || directory + 2 > tiff.byteLength) return null;
+    const count = u16(directory);
+    if (directory + 2 + count * 12 > tiff.byteLength) return null;
+    for (let i = 0; i < count; i++) {
+      const offset = directory + 2 + i * 12;
+      if (u16(offset) === tag) return offset;
+    }
+    return null;
+  }
+  function ascii(directory, tag) {
+    const offset = entry(directory, tag);
+    if (offset === null || u16(offset + 2) !== 2) return "";
+    const count = u32(offset + 4);
+    if (count < 1 || count > 32) return "";
+    const start = count <= 4 ? offset + 8 : u32(offset + 8);
+    if (start + count > tiff.byteLength) return "";
+    return String.fromCharCode(...new Uint8Array(tiff.buffer, tiff.byteOffset + start, count)).split("\0")[0].trim();
+  }
+
+  const root = u32(4);
+  const exif = entry(root, 0x8769);
+  const directory = exif !== null && u16(exif + 2) === 4 && u32(exif + 4) === 1 ? u32(exif + 8) : root;
+  const date = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(ascii(directory, 0x9003));
+  if (!date) return null;
+  const [year, month, day, hour, minute, second] = date.slice(1).map(Number);
+  if (year < 1900 || hour > 23 || minute > 59 || second > 59) return null;
+  const utc = Date.UTC(year, month - 1, day, hour, minute, second);
+  const parsed = new Date(utc);
+  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return null;
+  const zone = /^([+-])(\d{2}):(\d{2})$/.exec(ascii(directory, 0x9011));
+  if (zone && Number(zone[2]) <= 14 && Number(zone[3]) < 60) {
+    return utc - (zone[1] === "+" ? 1 : -1) * (Number(zone[2]) * 60 + Number(zone[3])) * 60000;
+  }
+  return new Date(year, month - 1, day, hour, minute, second).getTime();
+}
+
+async function captureTime(file) {
+  if (file.type && !["image/jpeg", "image/jpg", "image/pjpeg"].includes(file.type)) return null;
+  try {
+    const data = new DataView(await file.slice(0, 262144).arrayBuffer());
+    if (data.byteLength < 4 || data.getUint16(0) !== 0xffd8) return null;
+    for (let offset = 2; offset + 4 <= data.byteLength;) {
+      if (data.getUint8(offset++) !== 0xff) break;
+      while (offset < data.byteLength && data.getUint8(offset) === 0xff) offset++;
+      if (offset + 3 > data.byteLength) break;
+      const marker = data.getUint8(offset++);
+      if (marker === 0xda || marker === 0xd9) break;
+      const length = data.getUint16(offset);
+      if (length < 2 || offset + length > data.byteLength) break;
+      if (marker === 0xe1 && length >= 16 && data.getUint32(offset + 2) === 0x45786966 && data.getUint16(offset + 6) === 0) {
+        const time = readExifTime(new DataView(data.buffer, offset + 8, length - 8));
+        if (time !== null) return time;
+      }
+      offset += length;
+    }
+  } catch {
+    // Unavailable or malformed metadata is handled by the file modification time.
+  }
+  return null;
 }
 
 async function loadPhoto(file) {
@@ -116,7 +193,8 @@ async function loadPhoto(file) {
     const ctx = thumbnail.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(image, 0, 0, thumbnail.width, thumbnail.height);
-    return {id: nextId++, file, ratio, thumbnail, score: warmth(thumbnail)};
+    const taken = await captureTime(file);
+    return {id: nextId++, file, ratio, thumbnail, taken, ...colorFeatures(thumbnail), cropX: 0.5, cropY: 0.5};
   } finally {
     image.removeAttribute("src");
     URL.revokeObjectURL(url);
@@ -175,11 +253,34 @@ function measure(rows, gap, innerWidth = referenceWidth - 2 * gap, frameHeight =
   return {tiles, width: referenceWidth, height, gap, spare: Math.max(leftMargin - gap, offset)};
 }
 
+function compactFrame(rows, ideal, gap, frameHeight, factor) {
+  const tiles = [];
+  let top = gap;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const height = ideal[i] * factor;
+    let left = gap;
+    for (const photo of row) {
+      const width = ideal[i] * photo.ratio;
+      tiles.push({photo, left, top, width, height, cover: true});
+      left += width + gap;
+    }
+    top += height + gap;
+  }
+  return {tiles, width: referenceWidth, height: frameHeight, gap, spare: 0, compact: true,
+    kept: Math.min(factor, 1 / factor)};
+}
+
+function compactMode() {
+  return Boolean(outputRatio && byId("layout-mode").value === "fill");
+}
+
 function fitFrame(items, gap, frameHeight) {
   const maxWidth = referenceWidth - 2 * gap;
   const target = preferredRowHeight(items.length, gap);
   let best = null;
   let bestScore = -Infinity;
+  const compact = compactMode();
   // Try both shorter and taller rows while preserving the existing photo order.
   for (let step = -18; step <= 23; step++) {
     const rows = rowsFor(items, gap, target * 1.13 ** step);
@@ -188,6 +289,18 @@ function fitFrame(items, gap, frameHeight) {
     let widestGap = 0;
     const verticalGaps = (rows.length + 1) * gap;
     if (verticalGaps >= frameHeight) continue;
+    if (compact) {
+      const ideal = rows.map(row => (maxWidth - gap * (row.length - 1)) / row.reduce((sum, photo) => sum + photo.ratio, 0));
+      const factor = (frameHeight - verticalGaps) / ideal.reduce((sum, height) => sum + height, 0);
+      const kept = Math.min(factor, 1 / factor);
+      const heroRow = rows.findIndex(row => row.includes(featured));
+      const heroBoost = heroRow === -1 ? 0 : 0.008 * ideal[heroRow] / Math.max(...ideal);
+      if (kept + heroBoost > bestScore) {
+        best = compactFrame(rows, ideal, gap, frameHeight, factor);
+        bestScore = kept + heroBoost;
+      }
+      continue;
+    }
     for (const row of rows) {
       const rowGaps = gap * (row.length - 1);
       const ratioSum = row.reduce((sum, photo) => sum + photo.ratio, 0);
@@ -226,7 +339,14 @@ function layoutFor(items, gap) {
 
 function autoOrder() {
   if (!photos.length) return;
-  const sorted = [...photos].sort((a, b) => a.score - b.score || a.id - b.id);
+  const method = byId("sort").value;
+  const value = photo => method === "time" ? photo.taken ?? photo.file.lastModified
+    : method === "gradient" ? photo.score : photo[method];
+  const sorted = [...photos].sort((a, b) => value(a) - value(b) || a.id - b.id);
+  if (method !== "gradient") {
+    photos = sorted;
+    return;
+  }
   const gap = Number(byId("gap").value);
   const layout = layoutFor(sorted, gap);
   const diagonal = tile => (tile.left + tile.width / 2) / referenceWidth
@@ -335,6 +455,25 @@ function paintFeather(ctx, tile, radius, feather) {
   }
 }
 
+function cropFractions(tile) {
+  if (!tile.cover) return {width: 1, height: 1};
+  const ratio = tile.width / tile.height / tile.photo.ratio;
+  return {width: Math.min(1, ratio), height: Math.min(1, 1 / ratio)};
+}
+
+function drawTileImage(ctx, tile, image) {
+  if (!tile.cover) {
+    ctx.drawImage(image, tile.left, tile.top, tile.width, tile.height);
+    return;
+  }
+  const crop = cropFractions(tile);
+  const w = image.naturalWidth || image.width;
+  const h = image.naturalHeight || image.height;
+  const x = (1 - crop.width) * tile.photo.cropX * w;
+  const y = (1 - crop.height) * tile.photo.cropY * h;
+  ctx.drawImage(image, x, y, crop.width * w, crop.height * h, tile.left, tile.top, tile.width, tile.height);
+}
+
 function paint(ctx, tile, image, edge, radius) {
   const {left, top, width, height} = tile;
   const cap = Math.min(width, height) * 0.42;
@@ -345,11 +484,11 @@ function paint(ctx, tile, image, edge, radius) {
     ctx.beginPath();
     ctx.roundRect(left, top, width, height, corner);
     ctx.clip();
-    ctx.drawImage(image, left, top, width, height);
+    drawTileImage(ctx, tile, image);
     ctx.restore();
     return;
   }
-  ctx.drawImage(image, left, top, width, height);
+  drawTileImage(ctx, tile, image);
   if (fade) paintFeather(ctx, tile, corner, fade);
 }
 
@@ -380,7 +519,7 @@ function trimLayout(layout) {
 function currentLayout() {
   const gap = Number(byId("gap").value);
   const layout = layoutFor(photos, gap);
-  return outputRatio && byId("trim").checked ? trimLayout(layout) : layout;
+  return outputRatio && !layout.compact && byId("trim").checked ? trimLayout(layout) : layout;
 }
 
 function describeOutput(layout) {
@@ -421,6 +560,7 @@ function drawPreview() {
   preview.hidden = !photos.length;
   byId("edit").hidden = !photos.length;
   byId("open-mosaic").hidden = !photos.length;
+  byId("open-crop").hidden = !compactMode();
   for (const id of ["gap", "edge", "radius"]) byId(id + "-value").value = byId(id).value;
   if (!photos.length) {
     preview.width = preview.height = 1;
@@ -437,6 +577,10 @@ function drawPreview() {
       : layout.trimmed ? "已去除多余黑边，保留照片之间的间距。"
         : "为保留完整画面，剩余空间以暖黑底居中留边。";
   }
+  if (layout.compact && layout.kept < 0.7 && fitHint.hidden) {
+    fitHint.hidden = false;
+    fitHint.textContent = "当前画幅需要较多裁切，可调整取景或切回完整保留。";
+  }
   const ctx = renderLayout(preview, layout, 1600);
   previewRaster = ctx.getTransform();
   updateOutputInfo();
@@ -446,6 +590,7 @@ function updateButtons() {
   const index = photos.indexOf(selected);
   const disabled = busy || index < 0;
   byId("inspect").disabled = disabled;
+  byId("open-crop").disabled = disabled || !validRatio;
   byId("open-mosaic").disabled = busy || !photos.length;
   byId("prev").disabled = disabled || index === 0;
   byId("next").disabled = disabled || index === photos.length - 1;
@@ -606,6 +751,83 @@ viewerImage.addEventListener("error", () => {
   viewerImage.hidden = true;
   byId("viewer-error").hidden = false;
 });
+
+const cropDialog = byId("crop-dialog");
+const cropCanvas = byId("crop-preview");
+let cropTile;
+let cropContext;
+let cropDrag;
+const clampUnit = value => Math.max(0, Math.min(1, value));
+
+function repaintCrop() {
+  const {photo, width, height} = cropTile;
+  cropContext.fillStyle = background;
+  cropContext.fillRect(0, 0, width, height);
+  paint(cropContext, cropTile, photo.thumbnail, Number(byId("edge").value), Number(byId("radius").value));
+  byId("crop-x").value = photo.cropX;
+  byId("crop-y").value = photo.cropY;
+}
+
+byId("open-crop").onclick = () => {
+  if (busy || !validRatio || !previewLayout?.compact) return;
+  const tile = previewLayout.tiles.find(item => item.photo === selected);
+  if (!tile) return;
+  cancelDrag();
+  cropTile = {...tile, left: 0, top: 0};
+  cropContext = prepare(cropCanvas, cropTile, 720);
+  cropCanvas.style.setProperty("--crop-width", (47 * tile.width / tile.height) + "dvh");
+  const fraction = cropFractions(tile);
+  byId("crop-x").disabled = fraction.width >= 0.999;
+  byId("crop-y").disabled = fraction.height >= 0.999;
+  byId("crop-reset").disabled = fraction.width >= 0.999 && fraction.height >= 0.999;
+  byId("crop-note").textContent = byId("crop-reset").disabled
+    ? "这张照片在当前版面无需裁切。"
+    : "拖动照片或使用滑块调整取景。";
+  repaintCrop();
+  cropDialog.showModal();
+};
+
+byId("crop-close").onclick = () => cropDialog.close();
+byId("crop-reset").onclick = () => {
+  cropTile.photo.cropX = cropTile.photo.cropY = 0.5;
+  repaintCrop();
+};
+byId("crop-x").oninput = event => {
+  cropTile.photo.cropX = event.target.valueAsNumber;
+  repaintCrop();
+};
+byId("crop-y").oninput = event => {
+  cropTile.photo.cropY = event.target.valueAsNumber;
+  repaintCrop();
+};
+cropDialog.addEventListener("close", () => {
+  cropDrag = cropTile = cropContext = null;
+  cropCanvas.width = cropCanvas.height = 1;
+  drawPreview();
+});
+cropCanvas.addEventListener("pointerdown", event => {
+  if (!cropTile || !event.isPrimary || event.button !== 0 || byId("crop-reset").disabled) return;
+  cropDrag = {id: event.pointerId, x: event.clientX, y: event.clientY,
+    startX: cropTile.photo.cropX, startY: cropTile.photo.cropY};
+  cropCanvas.setPointerCapture(event.pointerId);
+});
+cropCanvas.addEventListener("pointermove", event => {
+  if (event.pointerId !== cropDrag?.id) return;
+  const rect = cropCanvas.getBoundingClientRect();
+  const fraction = cropFractions(cropTile);
+  if (fraction.width < 0.999) {
+    cropTile.photo.cropX = clampUnit(cropDrag.startX - (event.clientX - cropDrag.x) * fraction.width / (rect.width * (1 - fraction.width)));
+  }
+  if (fraction.height < 0.999) {
+    cropTile.photo.cropY = clampUnit(cropDrag.startY - (event.clientY - cropDrag.y) * fraction.height / (rect.height * (1 - fraction.height)));
+  }
+  repaintCrop();
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  cropCanvas.addEventListener(type, event => {
+    if (event.pointerId === cropDrag?.id) cropDrag = null;
+  });
+}
 
 const mosaicDialog = byId("mosaic-viewer");
 const mosaicCanvas = byId("mosaic-canvas");
@@ -843,6 +1065,10 @@ async function addFiles(files) {
     const messages = ["已加入 " + added + " 张"];
     if (duplicates) messages.push("跳过 " + duplicates + " 张重复照片");
     if (failed) messages.push("有 " + failed + " 张无法读取");
+    if (byId("sort").value === "time") {
+      const fallback = photos.filter(photo => photo.taken === null).length;
+      if (fallback) messages.push(fallback + " 张使用文件修改时间");
+    }
     status(messages.join("，"));
   } finally {
     setBusy(false);
@@ -854,7 +1080,7 @@ function updateRatio() {
   const preset = byId("ratio").value;
   const custom = preset === "custom";
   byId("custom-ratio").hidden = !custom;
-  byId("trim-controls").hidden = preset === "auto";
+
   const w = byId("ratio-width");
   const h = byId("ratio-height");
   const [width, height] = custom ? [w.valueAsNumber, h.valueAsNumber] : preset.split(":").map(Number);
@@ -864,11 +1090,42 @@ function updateRatio() {
   for (const field of [w, h]) field.setAttribute("aria-invalid", String(!validRatio));
   if (validRatio) {
     outputRatio = preset === "auto" ? null : ratio;
-    drawPreview();
+    updateLayoutControls();
   } else {
     updateOutputInfo();
   }
   updateButtons();
+}
+
+function updateLayoutControls() {
+  const fixed = outputRatio !== null;
+  const compact = compactMode();
+  byId("layout-controls").hidden = !fixed;
+  byId("trim-controls").hidden = !fixed || compact;
+  byId("fill-note").hidden = !compact;
+  drawPreview();
+}
+
+function applyOrder() {
+  const select = byId("sort");
+  const byTime = select.value === "time";
+  byId("time-note").hidden = !byTime;
+  if (!photos.length) return;
+  autoOrder();
+  swapSource = null;
+  const fallback = byTime ? photos.filter(photo => photo.taken === null).length : 0;
+  status("已按" + select.selectedOptions[0].textContent + "排列" +
+    (fallback ? "，" + fallback + " 张使用文件修改时间" : ""));
+  refresh();
+}
+
+function updateSeam() {
+  const preset = byId("seam").value;
+  byId("custom-seam").hidden = preset !== "custom";
+  background = preset === "custom" ? byId("seam-color").value : preset;
+  matte = [1, 3, 5].map(offset => parseInt(background.slice(offset, offset + 2), 16));
+  featherMasks.clear();
+  drawPreview();
 }
 
 const yieldToPage = () => new Promise(resolve => setTimeout(resolve, 30));
@@ -958,6 +1215,10 @@ document.addEventListener("drop", event => event.preventDefault());
 for (const id of ["gap", "edge", "radius"]) byId(id).oninput = drawPreview;
 byId("ratio").onchange = updateRatio;
 byId("trim").onchange = drawPreview;
+byId("layout-mode").onchange = updateLayoutControls;
+byId("sort").onchange = applyOrder;
+byId("seam").onchange = updateSeam;
+byId("seam-color").oninput = updateSeam;
 byId("size").onchange = updateOutputInfo;
 for (const id of ["ratio-width", "ratio-height"]) byId(id).oninput = updateRatio;
 byId("prev").onclick = () => { const i = photos.indexOf(selected); interchange(i, i - 1); refresh(); };
@@ -969,5 +1230,5 @@ byId("swap").onclick = () => {
   updateButtons();
 };
 byId("remove").onclick = () => removePhoto(photos.indexOf(selected));
-byId("auto").onclick = () => { autoOrder(); swapSource = null; status("已按颜色排列"); refresh(); };
+byId("auto").onclick = applyOrder;
 byId("save").onclick = save;

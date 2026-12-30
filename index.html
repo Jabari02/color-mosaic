@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>色序拼图｜抖音热门风格 · 色彩渐变照片拼图</title>
 <meta name="description" content="把多张照片排成从冷到暖的渐变拼图。保留完整画面，支持高清 JPG 和 PNG，照片在浏览器本地处理。">
-<link rel="stylesheet" href="./style.css?v=1.4.1">
-<script src="./app.js?v=1.4.1" defer></script>
+<link rel="stylesheet" href="./style.css?v=1.5.0">
+<script src="./app.js?v=1.5.0" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -59,6 +59,14 @@
       <p id="ratio-range" class="hint">宽和高须为正数，各不超过 10,000。比例范围为 1:8 至 8:1。</p>
       <p id="ratio-error" class="hint" role="status" hidden>比例无效，请检查宽和高。</p>
     </div>
+    <div id="layout-controls" hidden>
+      <label class="ratio-picker">排版方式
+        <span class="select-shell"><select id="layout-mode">
+          <option value="full">完整保留</option><option value="fill">紧凑填满</option>
+        </select></span>
+      </label>
+      <p id="fill-note" class="hint" hidden>保留所选比例，边缘可能裁切。可在照片顺序区调整取景。</p>
+    </div>
     <div id="trim-controls" hidden>
       <label class="trim-choice"><input id="trim" type="checkbox" aria-describedby="trim-note"> 去除多余黑边</label>
       <p id="trim-note" class="hint">保留原有间距，成图比例可能变化。</p>
@@ -66,7 +74,25 @@
     <label class="slider">间距 <output id="gap-value">3</output><input id="gap" type="range" min="0" max="54" value="3"></label>
     <label class="slider">柔边 <output id="edge-value">2</output><input id="edge" type="range" min="0" max="24" value="2"></label>
     <label class="slider">圆角 <output id="radius-value">0</output><input id="radius" type="range" min="0" max="54" value="0"></label>
-    <button id="auto" disabled>重新按颜色排列</button>
+    <label class="ratio-picker style-picker">拼缝颜色
+      <span class="select-shell"><select id="seam">
+        <option value="#191411">暖黑</option><option value="#000000">纯黑</option><option value="#efe7d7">米白</option>
+        <option value="#ffffff">纯白</option><option value="#dededb">浅灰</option>
+        <option value="custom">自定义</option>
+      </select></span>
+    </label>
+    <label id="custom-seam" class="custom-seam" hidden>自定义颜色 <input id="seam-color" type="color" value="#191411"></label>
+  </section>
+  <section>
+    <h2>排列顺序</h2>
+    <label class="ratio-picker">排序方式
+      <span class="select-shell"><select id="sort">
+        <option value="gradient">色彩渐变</option><option value="light">明暗 · 暗到亮</option>
+        <option value="warm">冷暖 · 冷到暖</option><option value="time">时间 · 早到晚</option>
+      </select></span>
+    </label>
+    <p id="time-note" class="hint" hidden>优先使用 JPEG 拍摄时间，缺失时使用文件修改时间。</p>
+    <button id="auto" disabled>重新按当前方式排列</button>
   </section>
   <section>
     <h2>导出</h2>
@@ -97,7 +123,7 @@
     <div class="work-head"><h2>照片顺序</h2><span>按版面从左到右、从上到下</span></div>
     <div id="strip" aria-label="照片列表"></div>
     <div class="edit-actions">
-      <button id="inspect">查看大图</button><button id="prev">左移</button><button id="next">右移</button><button id="hero">设为主图</button><button id="swap">互换位置</button><button id="remove">移除</button>
+      <button id="inspect">查看大图</button><button id="open-crop" type="button" hidden>调整取景</button><button id="prev">左移</button><button id="next">右移</button><button id="hero">设为主图</button><button id="swap">互换位置</button><button id="remove">移除</button>
     </div>
   </section>
 </div>
@@ -118,6 +144,21 @@
   </div>
   <div id="mosaic-viewport" tabindex="0" aria-label="拼图查看区，可滚动或拖动">
     <div id="mosaic-scene"><canvas id="mosaic-canvas" aria-label="整张拼图大屏预览"></canvas></div>
+  </div>
+</dialog>
+<dialog id="crop-dialog" aria-labelledby="crop-title">
+  <div class="viewer-head">
+    <h2 id="crop-title">调整取景</h2>
+    <button id="crop-close" type="button" autofocus>完成</button>
+  </div>
+  <div class="crop-well"><canvas id="crop-preview" aria-label="当前照片的取景预览"></canvas></div>
+  <div class="crop-controls">
+    <p id="crop-note" class="hint"></p>
+    <div class="crop-sliders">
+      <label>左右取景<input id="crop-x" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+      <label>上下取景<input id="crop-y" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+    </div>
+    <button id="crop-reset" type="button">重置居中</button>
   </div>
 </dialog>
 <dialog id="photo-viewer" aria-labelledby="viewer-title">
