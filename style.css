@@ -95,7 +95,7 @@ h2 { font-size: 14px; font-weight: 650; letter-spacing: .055em; }
 #theme { min-height: 44px; min-width: 48px; padding-inline: 8px; background: transparent; font-size: 12px; }
 main {
   display: grid;
-  grid-template-columns: clamp(228px, 22vw, 270px) minmax(0, 1fr);
+  grid-template-columns: clamp(218px, 20vw, 248px) minmax(0, 1fr);
   border: 1px solid var(--line);
   background: var(--work);
   border-radius: 14px;
@@ -154,7 +154,22 @@ button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default
 .ratio-picker, .settings label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; }
 .ratio-picker { margin-bottom: 13px; }
 .ratio-picker select, .settings :is(select,input) { width: 100%; min-width: 0; font-size: 13px; }
-.settings { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); gap: 8px; }
+.settings { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(68px,1fr); gap: 8px; }
+.select-shell { display: block; position: relative; min-width: 0; color: var(--muted); }
+.select-shell select { display: block; appearance: none; padding-inline: 10px 32px; }
+.select-shell::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.select-shell:has(select:disabled)::after { opacity: .55; }
 #custom-ratio { margin: 0 0 12px; }
 #custom-ratio .settings { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .slider { display: grid; grid-template-columns: 32px minmax(0,1fr) 21px; align-items: center; gap: 8px; min-height: 35px; color: var(--muted); font-size: 12px; }
@@ -233,7 +248,16 @@ button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default
 .viewer-confirm div { justify-content: flex-end; }
 .danger { background: var(--danger-fill); color: var(--danger-ink); border-color: var(--danger); font-weight: 700; }
 @media (min-width: 761px) {
-  .stage:has(#preview:not([hidden])) { max-width: var(--preview-screen-width, 100%); }
+  body { padding-top: 28px; }
+  .site-header { padding-bottom: 19px; margin-bottom: 19px; }
+  .upload, aside section { padding: 15px 16px; }
+  aside h2 { margin-bottom: 10px; }
+  .ratio-picker { margin-bottom: 8px; }
+  .slider { min-height: 32px; }
+  aside :is(button, select, input[type="number"]) { min-height: 35px; }
+  #save { min-height: 39px; }
+  #drop { min-height: 59px; }
+  .stage:has(#preview:not([hidden])) { max-width: calc(var(--preview-screen-width, 100%) * 1.08); }
 }
 @media (max-width: 760px) {
   body { padding-top: 19px; }

@@ -6,8 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>色序拼图｜抖音热门风格 · 色彩渐变照片拼图</title>
 <meta name="description" content="把多张照片排成从冷到暖的渐变拼图。保留完整画面，支持高清 JPG 和 PNG，照片在浏览器本地处理。">
-<link rel="stylesheet" href="./style.css?v=1.3.0">
-<script src="./app.js?v=1.3.0" defer></script>
+<link rel="stylesheet" href="./style.css?v=1.3.1">
+<script src="./app.js?v=1.3.1" defer></script>
 </head>
 <body>
 <header class="site-header">
@@ -40,7 +40,7 @@
   <section>
     <h2>画幅与边缘</h2>
     <label class="ratio-picker" for="ratio">拼图比例
-      <select id="ratio">
+      <span class="select-shell"><select id="ratio">
         <option value="auto">自然比例</option>
         <option value="1:1">朋友圈 · 1:1</option>
         <option value="3:4">小红书 · 3:4</option>
@@ -49,7 +49,7 @@
         <option value="4:3">横版 · 4:3</option>
         <option value="4:5">竖版 · 4:5</option>
         <option value="custom">自定义比例</option>
-      </select>
+      </select></span>
     </label>
     <div id="custom-ratio" hidden>
       <div class="settings">
@@ -59,15 +59,16 @@
       <p id="ratio-range" class="hint">宽和高须为正数，各不超过 10,000。比例范围为 1:8 至 8:1。</p>
       <p id="ratio-error" class="hint" role="status" hidden>比例无效，请检查宽和高。</p>
     </div>
-    <label class="slider">间距 <output id="gap-value">3</output><input id="gap" type="range" min="0" max="18" value="3"></label>
-    <label class="slider">柔边 <output id="edge-value">2</output><input id="edge" type="range" min="0" max="10" value="2"></label>
+    <label class="slider">间距 <output id="gap-value">3</output><input id="gap" type="range" min="0" max="54" value="3"></label>
+    <label class="slider">柔边 <output id="edge-value">2</output><input id="edge" type="range" min="0" max="24" value="2"></label>
+    <label class="slider">圆角 <output id="radius-value">0</output><input id="radius" type="range" min="0" max="54" value="0"></label>
     <button id="auto" disabled>重新按颜色排列</button>
   </section>
   <section>
     <h2>导出</h2>
     <div class="settings">
-      <label>长边<select id="size"><option value="2000">2,000 px</option><option value="4096" selected>4,096 px</option><option value="6144">6,144 px</option><option value="8192">8,192 px（高画质）</option></select></label>
-      <label>格式<select id="format"><option>JPG</option><option>PNG</option></select></label>
+      <label>长边<span class="select-shell"><select id="size"><option value="2000">2,000 px</option><option value="4096" selected>4,096 px</option><option value="6144">6,144 px</option><option value="8192">8,192 px · 高清</option></select></span></label>
+      <label>格式<span class="select-shell"><select id="format"><option>JPG</option><option>PNG</option></select></span></label>
     </div>
     <button id="save" class="primary" disabled>下载拼图</button>
     <div id="export-state" hidden>

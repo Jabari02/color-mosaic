@@ -3,7 +3,9 @@
 const byId = id => document.getElementById(id);
 const input = byId("files");
 const preview = byId("preview");
-const background = "#191411";
+const matte = [25, 20, 17];
+const background = "rgb(" + matte.join(",") + ")";
+const featherMasks = new Map();
 const referenceWidth = 1600;
 const standardMaxPixels = 26_000_000;
 const highQualityMaxPixels = 64_000_000;
@@ -61,7 +63,7 @@ function setBusy(value) {
   if (value) cancelDrag();
   busy = value;
   input.disabled = value;
-  for (const id of ["gap", "edge", "size", "format", "ratio", "ratio-width", "ratio-height"]) byId(id).disabled = value;
+  for (const id of ["gap", "edge", "radius", "size", "format", "ratio", "ratio-width", "ratio-height"]) byId(id).disabled = value;
   updateButtons();
 }
 
@@ -135,7 +137,9 @@ function rowsFor(items, gap, target = preferredRowHeight(items.length, gap)) {
     for (let end = start; end < Math.min(start + 32, items.length); end++) {
       sum += items[end].ratio;
       hasHero ||= items[end] === featured;
-      const height = (innerWidth - gap * (end - start)) / sum;
+      const availableWidth = innerWidth - gap * (end - start);
+      if (availableWidth <= 0) break;
+      const height = availableWidth / sum;
       const preferred = target * (hasHero && items.length > 2 ? 1.45 : 1);
       const cost = Math.log(height / preferred) ** 2 + costs[end + 1];
       if (cost < costs[start]) {
@@ -167,7 +171,7 @@ function measure(rows, gap, innerWidth = referenceWidth - 2 * gap, frameHeight =
   const height = frameHeight ?? top;
   const offset = Math.max(0, (height - top) / 2);
   if (offset) for (const tile of tiles) tile.top += offset;
-  return {tiles, height, spare: Math.max(leftMargin - gap, offset)};
+  return {tiles, height, gap, spare: Math.max(leftMargin - gap, offset)};
 }
 
 function fitFrame(items, gap, frameHeight) {
@@ -209,10 +213,14 @@ function fitFrame(items, gap, frameHeight) {
 function layoutFor(items, gap) {
   if (!outputRatio) return measure(rowsFor(items, gap), gap);
   const height = referenceWidth / outputRatio;
-  const layout = fitFrame(items, gap, height);
-  if (layout) return layout;
-  // A very large batch in a short frame can leave no room for the requested gaps.
-  return {...fitFrame(items, 0, height), reducedGap: true};
+  // Very short frames and large batches may need narrower gaps to fit.
+  let effectiveGap = gap;
+  let layout = fitFrame(items, effectiveGap, height);
+  while (!layout && effectiveGap > 0) {
+    effectiveGap = Math.floor(effectiveGap / 2);
+    layout = fitFrame(items, effectiveGap, height);
+  }
+  return layout;
 }
 
 function autoOrder() {
@@ -254,23 +262,85 @@ function prepare(canvas, layout, longEdge, maxPixels = standardMaxPixels) {
   return ctx;
 }
 
-function paint(ctx, tile, image, edge) {
-  const {left, top, width, height} = tile;
-  ctx.drawImage(image, left, top, width, height);
-  const fade = Math.min(edge, width / 5, height / 5);
-  if (!fade) return;
-  for (const [x, y, w, h, dx, dy] of [
-    [left, top, width, fade, 0, fade],
-    [left, top + height, width, -fade, 0, -fade],
-    [left, top, fade, height, fade, 0],
-    [left + width, top, -fade, height, -fade, 0]
-  ]) {
-    const gradient = ctx.createLinearGradient(x, y, x + dx, y + dy);
-    gradient.addColorStop(0, "rgba(25,20,17,.48)");
-    gradient.addColorStop(1, "rgba(25,20,17,0)");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(x, y, w, h);
+function featherMask(radius, feather) {
+  const key = radius + ":" + feather;
+  if (featherMasks.has(key)) return featherMasks.get(key);
+
+  const mask = document.createElement("canvas");
+  const side = Math.max(radius, feather) + 1;
+  mask.width = mask.height = side;
+  const ctx = mask.getContext("2d");
+  const pixels = ctx.createImageData(side, side);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const dx = radius - x - 0.5;
+      const dy = radius - y - 0.5;
+      // Signed distance inside the same rounded shape along both edges and corners.
+      const distance = radius - Math.hypot(Math.max(0, dx), Math.max(0, dy))
+        - Math.min(0, Math.max(dx, dy));
+      const t = Math.max(0, Math.min(1, distance / feather));
+      const index = (y * side + x) * 4;
+      pixels.data[index] = matte[0];
+      pixels.data[index + 1] = matte[1];
+      pixels.data[index + 2] = matte[2];
+      pixels.data[index + 3] = Math.round(255 * (1 - t * t * (3 - 2 * t)));
+    }
   }
+  ctx.putImageData(pixels, 0, 0);
+  if (featherMasks.size >= 12) featherMasks.delete(featherMasks.keys().next().value);
+  featherMasks.set(key, mask);
+  return mask;
+}
+
+function paintFeather(ctx, tile, radius, feather) {
+  const raster = ctx.getTransform();
+  const x = Math.round(tile.left * raster.a + raster.e);
+  const y = Math.round(tile.top * raster.d + raster.f);
+  const width = Math.round((tile.left + tile.width) * raster.a + raster.e) - x;
+  const height = Math.round((tile.top + tile.height) * raster.d + raster.f) - y;
+  const limit = Math.floor(Math.min(width, height) / 2) - 1;
+  if (limit < 1) return;
+
+  const mask = featherMask(Math.min(limit, Math.round(radius * raster.a)),
+    Math.min(limit, Math.max(1, Math.round(feather * raster.a))));
+  const side = mask.width;
+  const horizontal = width - 2 * side;
+  const vertical = height - 2 * side;
+
+  // Eight disjoint patches meet on raster pixel boundaries, so feathering never stacks.
+  for (const flipX of [1, -1]) {
+    for (const flipY of [1, -1]) {
+      ctx.save();
+      ctx.setTransform(flipX, 0, 0, flipY, x + (flipX < 0 ? width : 0), y + (flipY < 0 ? height : 0));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(mask, 0, 0);
+      if (flipX === 1 && horizontal > 0) {
+        ctx.drawImage(mask, side - 1, 0, 1, side, side, 0, horizontal, side);
+      }
+      if (flipY === 1 && vertical > 0) {
+        ctx.drawImage(mask, 0, side - 1, side, 1, 0, side, side, vertical);
+      }
+      ctx.restore();
+    }
+  }
+}
+
+function paint(ctx, tile, image, edge, radius) {
+  const {left, top, width, height} = tile;
+  const cap = Math.min(width, height) * 0.42;
+  const corner = Math.min(radius, cap);
+  const fade = Math.min(edge, cap);
+  if (corner && !fade) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(left, top, width, height, corner);
+    ctx.clip();
+    ctx.drawImage(image, left, top, width, height);
+    ctx.restore();
+    return;
+  }
+  ctx.drawImage(image, left, top, width, height);
+  if (fade) paintFeather(ctx, tile, corner, fade);
 }
 
 function currentLayout() {
@@ -290,7 +360,7 @@ function drawPreview() {
   byId("empty").hidden = photos.length > 0;
   preview.hidden = !photos.length;
   byId("edit").hidden = !photos.length;
-  for (const id of ["gap", "edge"]) byId(id + "-value").value = byId(id).value;
+  for (const id of ["gap", "edge", "radius"]) byId(id + "-value").value = byId(id).value;
   if (!photos.length) {
     preview.width = preview.height = 1;
     return;
@@ -298,14 +368,16 @@ function drawPreview() {
   const layout = currentLayout();
   previewLayout = layout;
   preview.parentElement.style.setProperty("--preview-screen-width", (74 * referenceWidth / layout.height) + "vh");
-  if (layout.reducedGap || layout.spare >= 24) {
+  if (layout.gap < Number(byId("gap").value) || layout.spare >= 24) {
     fitHint.hidden = false;
-    fitHint.textContent = layout.reducedGap
-      ? "照片较多，已取消间距以适应当前比例。"
+    fitHint.textContent = layout.gap < Number(byId("gap").value)
+      ? "为容纳当前照片，间距已缩小至 " + layout.gap + "。"
       : "为保留完整画面，剩余空间以暖黑底居中留边。";
   }
   const ctx = prepare(preview, layout, 1600);
-  for (const tile of layout.tiles) paint(ctx, tile, tile.photo.thumbnail, Number(byId("edge").value));
+  const edge = Number(byId("edge").value);
+  const radius = Number(byId("radius").value);
+  for (const tile of layout.tiles) paint(ctx, tile, tile.photo.thumbnail, edge, radius);
 }
 
 function updateButtons() {
@@ -666,6 +738,7 @@ async function save() {
     const layout = previewLayout;
     const longEdge = Number(byId("size").value);
     const edge = Number(byId("edge").value);
+    const radius = Number(byId("radius").value);
     const format = byId("format").value.toLowerCase();
     const maxPixels = longEdge === 8192 ? highQualityMaxPixels : standardMaxPixels;
     await yieldToPage();
@@ -677,7 +750,7 @@ async function save() {
       try {
         image.src = url;
         await image.decode();
-        paint(ctx, tile, image, edge);
+        paint(ctx, tile, image, edge, radius);
       } finally {
         image.removeAttribute("src");
         URL.revokeObjectURL(url);
@@ -729,7 +802,7 @@ drop.ondrop = event => {
 };
 document.addEventListener("dragover", event => event.preventDefault());
 document.addEventListener("drop", event => event.preventDefault());
-for (const id of ["gap", "edge"]) byId(id).oninput = drawPreview;
+for (const id of ["gap", "edge", "radius"]) byId(id).oninput = drawPreview;
 byId("ratio").onchange = updateRatio;
 for (const id of ["ratio-width", "ratio-height"]) byId(id).oninput = updateRatio;
 byId("prev").onclick = () => { const i = photos.indexOf(selected); interchange(i, i - 1); refresh(); };
